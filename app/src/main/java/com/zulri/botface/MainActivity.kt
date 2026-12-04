@@ -1,44 +1,42 @@
 package com.zulri.botface
 
 import android.annotation.SuppressLint
-import android.app.NotificationChannel
-import android.app.NotificationManager
-import android.content.Context
-import android.graphics.Bitmap
-import android.os.Build
 import android.os.Bundle
 import android.util.Log
 import android.view.WindowManager
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
-import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
-import androidx.core.app.NotificationCompat
 import org.json.JSONArray
 import org.json.JSONObject
 
 class MainActivity : AppCompatActivity() {
-    
+
     private var webView: WebView? = null
-    private var isFacebookLoginMode = false
+    private var isFacebookMode = false
+    private var isExtractingGroups = false
     private val TAG = "ZulRiBotFace"
     private val PREFS_NAME = "ZulRiBotFacePrefs"
     private val KEY_LOGGED_IN = "isLoggedIn"
     private val KEY_USER_NAME = "userName"
-    
+
+    private val APP_URL = "file:///android_asset/index.html"
+    private val FB_LOGIN_URL = "https://m.facebook.com/login/"
+    private val FB_GROUPS_URL = "https://www.facebook.com/groups/?category=memberships"
+
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        
+
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        
+
         webView = WebView(this)
         setContentView(webView)
-        
+
         webView?.settings?.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
@@ -49,203 +47,222 @@ class MainActivity : AppCompatActivity() {
             databaseEnabled = true
             setSupportMultipleWindows(false)
         }
-        
+
+        CookieManager.getInstance().setAcceptCookie(true)
+        CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true)
+
         webView?.addJavascriptInterface(AndroidBridge(), "AndroidInterface")
-        
-        // WebViewClient personalizado para detectar login
+
         webView?.webViewClient = object : WebViewClient() {
-            
-            override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
-                super.onPageStarted(view, url, favicon)
-                Log.d(TAG, "Cargando URL: $url")
-                
-                if (isFacebookLoginMode && url != null) {
-                    // Detectar cuando el login fue exitoso
-                    if (isFacebookLoggedIn(url)) {
-                        isFacebookLoginMode = false
-                        handleLoginSuccess(url)
-                    }
+            override fun onPageFinished(view: WebView?, url: String?) {
+                super.onPageFinished(view, url)
+                Log.d(TAG, "Página cargada: $url")
+
+                if (isFacebookMode && url != null) {
+                    handleFacebookPage(url)
+                }
+
+                if (isExtractingGroups && url != null && url.contains("facebook.com/groups")) {
+                    extractGroups()
                 }
             }
-            
-            override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
-                return false // Dejar que el WebView maneje todas las URLs
-            }
         }
-        
+
         webView?.webChromeClient = WebChromeClient()
-        
-        createNotificationChannel()
-        
-        // Verificar si ya está logueado
-        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+        val prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
         val isLoggedIn = prefs.getBoolean(KEY_LOGGED_IN, false)
-        
+
         if (isLoggedIn) {
-            webView?.loadUrl("file:///android_asset/index.html")
-            // Notificar al JS que ya está logueado
-            webView?.evaluateJavascript(
-                "setTimeout(() => { if(window.appCallbacks) window.appCallbacks.onAlreadyLoggedIn('${prefs.getString(KEY_USER_NAME, "Usuario")}', true); }, 1000)",
-                null
-            )
+            webView?.loadUrl(APP_URL)
+            webView?.postDelayed({
+                val name = prefs.getString(KEY_USER_NAME, "Usuario") ?: "Usuario"
+                webView?.evaluateJavascript(
+                    "window.appCallbacks && window.appCallbacks.onAlreadyLoggedIn('$name', true);",
+                    null
+                )
+            }, 1200)
         } else {
-            webView?.loadUrl("file:///android_asset/index.html")
+            webView?.loadUrl(APP_URL)
         }
-        
-        Log.d(TAG, "WebView inicializado")
     }
-    
-    private fun isFacebookLoggedIn(url: String): Boolean {
-        // Facebook redirige a estas URLs cuando el login es exitoso
-        return url.contains("facebook.com/home.php") ||
-               url.contains("facebook.com/?sk=welcome") ||
-               url.contains("facebook.com/feed") ||
-               (url.contains("facebook.com") && !url.contains("login") && !url.contains("checkpoint"))
+
+    private fun handleFacebookPage(url: String) {
+        val loggedIn = url.contains("facebook.com/home") ||
+                url.contains("facebook.com/feed") ||
+                url.contains("facebook.com/groups") ||
+                (url.contains("facebook.com/") && !url.contains("login") && !url.contains("checkpoint"))
+
+        if (loggedIn) {
+            isFacebookMode = false
+            Log.d(TAG, "Login detectado en: $url")
+
+            val prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+            prefs.edit()
+                .putBoolean(KEY_LOGGED_IN, true)
+                .putString(KEY_USER_NAME, "Usuario Facebook")
+                .apply()
+
+            Toast.makeText(this, "✓ Sesión iniciada correctamente", Toast.LENGTH_LONG).show()
+
+            webView?.postDelayed({
+                webView?.loadUrl(APP_URL)
+                webView?.postDelayed({
+                    webView?.evaluateJavascript(
+                        "window.appCallbacks && window.appCallbacks.onAlreadyLoggedIn('Usuario Facebook', true);",
+                        null
+                    )
+                }, 1500)
+            }, 1000)
+        }
     }
-    
-    private fun handleLoginSuccess(url: String) {
-        Log.d(TAG, "Login exitoso detectado en: $url")
-        
-        // Guardar estado de login
-        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        prefs.edit()
-            .putBoolean(KEY_LOGGED_IN, true)
-            .putString(KEY_USER_NAME, "Usuario Facebook")
-            .apply()
-        
-        // Volver a cargar la app
-        webView?.loadUrl("file:///android_asset/index.html")
-        
-        // Notificar al JavaScript después de que cargue
+
+    private fun extractGroups() {
+        isExtractingGroups = false
+        val js = """
+            (function() {
+                try {
+                    var groups = [];
+                    var seen = {};
+                    var links = document.querySelectorAll('a[href*="/groups/"]');
+                    links.forEach(function(link) {
+                        var href = link.getAttribute('href') || '';
+                        var match = href.match(/\/groups\/(\d+)/);
+                        if (match) {
+                            var id = match[1];
+                            var text = (link.innerText || '').trim().split('\n')[0].trim();
+                            if (text && text.length > 2 && text.length < 100 && !seen[id]) {
+                                seen[id] = true;
+                                groups.push({ id: id, name: text });
+                            }
+                        }
+                    });
+                    if (groups.length === 0) {
+                        var items = document.querySelectorAll('div[role="listitem"]');
+                        items.forEach(function(item, idx) {
+                            var nameEl = item.querySelector('span[dir="auto"], div[dir="auto"]');
+                            if (nameEl && nameEl.textContent) {
+                                var name = nameEl.textContent.trim();
+                                if (name && !seen[name]) {
+                                    seen[name] = true;
+                                    groups.push({ id: 'g' + idx, name: name });
+                                }
+                            }
+                        });
+                    }
+                    window.AndroidInterface.onGroupsExtracted(JSON.stringify(groups));
+                } catch(e) {
+                    window.AndroidInterface.onGroupsExtracted('[]');
+                }
+            })();
+        """.trimIndent()
+
         webView?.postDelayed({
-            webView?.evaluateJavascript(
-                "if(window.appCallbacks) window.appCallbacks.onAlreadyLoggedIn('Usuario Facebook', true);",
-                null
-            )
-        }, 1500)
-        
-        Toast.makeText(this, "¡Sesión de Facebook iniciada!", Toast.LENGTH_LONG).show()
+            webView?.evaluateJavascript(js, null)
+        }, 3000)
     }
-    
-    private fun createNotificationChannel() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
-                "zulribotface_channel",
-                "ZulRi Bot Face",
-                NotificationManager.IMPORTANCE_LOW
-            )
-            channel.description = "Notificaciones de publicación"
-            val manager = getSystemService(NotificationManager::class.java)
-            manager.createNotificationChannel(channel)
-        }
-    }
-    
-    private fun clearFacebookSession() {
-        CookieManager.getInstance().removeAllCookies(null)
-        CookieManager.getInstance().flush()
-        
-        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        prefs.edit()
-            .putBoolean(KEY_LOGGED_IN, false)
-            .putString(KEY_USER_NAME, "")
-            .apply()
-    }
-    
+
     inner class AndroidBridge {
-        
+
         @JavascriptInterface
         fun loginFacebook() {
             runOnUiThread {
-                isFacebookLoginMode = true
-                webView?.loadUrl("https://m.facebook.com/login/")
+                isFacebookMode = true
+                webView?.loadUrl(FB_LOGIN_URL)
             }
         }
-        
+
+        @JavascriptInterface
+        fun backToApp() {
+            runOnUiThread {
+                isFacebookMode = false
+                isExtractingGroups = false
+                webView?.loadUrl(APP_URL)
+            }
+        }
+
         @JavascriptInterface
         fun logoutFacebook() {
             runOnUiThread {
-                clearFacebookSession()
-                webView?.loadUrl("file:///android_asset/index.html")
+                CookieManager.getInstance().removeAllCookies(null)
+                CookieManager.getInstance().flush()
+
+                val prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+                prefs.edit()
+                    .putBoolean(KEY_LOGGED_IN, false)
+                    .putString(KEY_USER_NAME, "")
+                    .apply()
+
+                webView?.loadUrl(APP_URL)
                 Toast.makeText(this@MainActivity, "Sesión cerrada", Toast.LENGTH_SHORT).show()
             }
         }
-        
-        @JavascriptInterface
-        fun isLoggedIn(): String {
-            val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            return prefs.getBoolean(KEY_LOGGED_IN, false).toString()
-        }
-        
-        @JavascriptInterface
-        fun getUserName(): String {
-            val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            return prefs.getString(KEY_USER_NAME, "Usuario") ?: "Usuario"
-        }
-        
+
         @JavascriptInterface
         fun loadGroups() {
             runOnUiThread {
-                // Por ahora simulamos - en la próxima fase cargaremos los grupos reales
-                val groups = JSONArray()
-                groups.put(JSONObject().apply {
-                    put("id", "1")
-                    put("name", "Grupo de Ventas")
-                    put("selected", false)
-                })
-                groups.put(JSONObject().apply {
-                    put("id", "2")
-                    put("name", "Grupo de Tecnología")
-                    put("selected", false)
-                })
-                groups.put(JSONObject().apply {
-                    put("id", "3")
-                    put("name", "Grupo de Música")
-                    put("selected", false)
-                })
-                
-                webView?.evaluateJavascript(
-                    "if(window.appCallbacks) window.appCallbacks.onGroupsLoaded($groups);",
-                    null
-                )
+                isExtractingGroups = true
+                webView?.loadUrl(FB_GROUPS_URL)
             }
         }
-        
+
+        @JavascriptInterface
+        fun onGroupsExtracted(json: String) {
+            runOnUiThread {
+                try {
+                    val arr = JSONArray(json)
+                    val enriched = JSONArray()
+                    for (i in 0 until arr.length()) {
+                        val obj = arr.getJSONObject(i)
+                        obj.put("selected", false)
+                        enriched.put(obj)
+                    }
+                    webView?.evaluateJavascript(
+                        "window.appCallbacks && window.appCallbacks.onGroupsLoaded(${enriched.toString()});",
+                        null
+                    )
+                    Toast.makeText(this@MainActivity, "✓ ${arr.length()} grupos cargados", Toast.LENGTH_SHORT).show()
+                } catch (e: Exception) {
+                    Log.e(TAG, "Error al extraer grupos", e)
+                    webView?.evaluateJavascript(
+                        "window.appCallbacks && window.appCallbacks.onGroupsLoaded([]);",
+                        null
+                    )
+                }
+            }
+        }
+
         @JavascriptInterface
         fun startPublishing(text: String, groupList: String, files: String) {
             runOnUiThread {
-                Log.d(TAG, "Publicando: $text en lista: $groupList")
-                Toast.makeText(this@MainActivity, "Publicación iniciada", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this@MainActivity, "Fase 3: Publicación real", Toast.LENGTH_SHORT).show()
             }
         }
-        
+
         @JavascriptInterface
-        fun cancelPublishing() {
-            Log.d(TAG, "Publicación cancelada")
-        }
-        
+        fun cancelPublishing() {}
+
         @JavascriptInterface
-        fun captchaResolved() {
-            Log.d(TAG, "Captcha resuelto")
-        }
-        
+        fun captchaResolved() {}
+
         @JavascriptInterface
         fun selectFiles() {
-            Log.d(TAG, "Seleccionar archivos")
+            runOnUiThread {
+                Toast.makeText(this@MainActivity, "Fase 3: Selector de archivos", Toast.LENGTH_SHORT).show()
+            }
         }
     }
-    
+
     override fun onBackPressed() {
-        if (webView?.canGoBack() == true && isFacebookLoginMode) {
-            // Si está en modo login y quiere volver, cancelar
-            isFacebookLoginMode = false
-            webView?.loadUrl("file:///android_asset/index.html")
+        if (isFacebookMode) {
+            backToApp()
         } else if (webView?.canGoBack() == true) {
             webView?.goBack()
         } else {
             super.onBackPressed()
         }
     }
-    
+
     override fun onDestroy() {
         webView?.destroy()
         super.onDestroy()

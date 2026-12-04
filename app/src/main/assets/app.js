@@ -1,4 +1,3 @@
-// Estado de la aplicación
 const AppState = {
     isLoggedIn: false,
     userName: 'Usuario',
@@ -7,453 +6,219 @@ const AppState = {
     templates: [],
     history: [],
     scheduled: [],
-    settings: {
-        intervalMin: 5,
-        intervalMax: 20,
-        pauseAfterGroups: 10,
-        pauseMin: 10,
-        pauseMax: 30,
-        backgroundMode: false,
-        keepScreenOn: true
-    },
-    isPublishing: false,
+    settings: { intervalMin: 5, intervalMax: 20, pauseAfterGroups: 10, pauseMin: 10, pauseMax: 30, backgroundMode: false, keepScreenOn: true },
     selectedFiles: []
 };
 
-// Inicialización
 document.addEventListener('DOMContentLoaded', () => {
     loadFromStorage();
-    checkLoginStatus();
+    if (AppState.isLoggedIn) showMainScreen();
 });
 
-// Navegación entre pantallas
-function showScreen(screenId) {
-    document.querySelectorAll('.screen').forEach(screen => {
-        screen.classList.remove('active');
-    });
-    document.getElementById(screenId).classList.add('active');
-    
-    if (screenId === 'screen-groups') {
+window.appCallbacks = {
+    onAlreadyLoggedIn: (name, ok) => {
+        if (ok) { AppState.isLoggedIn = true; AppState.userName = name; saveToStorage(); showMainScreen(); }
+    },
+    onGroupsLoaded: (groups) => {
+        AppState.groups = groups || [];
+        saveToStorage();
         renderGroups();
-        renderLists();
-    } else if (screenId === 'screen-templates') {
-        renderTemplates();
-    } else if (screenId === 'screen-history') {
-        renderHistory();
-    } else if (screenId === 'screen-schedule') {
-        renderScheduled();
-    } else if (screenId === 'screen-settings') {
-        loadSettingsUI();
-    }
+        if (AppState.groups.length === 0) alert('No se encontraron grupos. Asegúrate de estar logueado en Facebook.');
+    },
+    onPublishProgress: (c, t, name, ok) => {
+        document.getElementById('progressFill').style.width = (c / t * 100) + '%';
+        document.getElementById('progressText').textContent = `Publicando ${c}/${t}`;
+        const d = document.createElement('div');
+        d.className = 'progress-item ' + (ok ? 'success' : 'error');
+        d.textContent = (ok ? '✓ ' : '✗ ') + name;
+        document.getElementById('progressDetails').appendChild(d);
+    },
+    onPublishComplete: (s, f) => {
+        document.getElementById('progressText').textContent = `Completado: ${s} éxitos, ${f} fallos`;
+        setTimeout(() => document.getElementById('progressModal').classList.remove('active'), 2500);
+    },
+    onCaptchaRequired: () => document.getElementById('captchaModal').classList.add('active')
+};
+
+function showScreen(id) {
+    document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+    document.getElementById(id).classList.add('active');
+    if (id === 'screen-groups') { renderGroups(); renderLists(); }
+    if (id === 'screen-templates') renderTemplates();
+    if (id === 'screen-history') renderHistory();
+    if (id === 'screen-schedule') renderScheduled();
+    if (id === 'screen-settings') loadSettingsUI();
 }
 
-// Verificar estado de login
-function checkLoginStatus() {
-    if (AppState.isLoggedIn) {
-        showMainScreen();
-    }
-}
-
-// Iniciar login de Facebook
 function startFacebookLogin() {
-    const btn = document.getElementById('btnLogin');
-    btn.innerHTML = '<i class="fas fa-circle-notch fa-spin"></i> Conectando con Facebook...';
-    btn.disabled = true;
-    
-    if (window.AndroidInterface) {
-        window.AndroidInterface.loginFacebook();
-    } else {
-        alert('Esta función solo funciona en el dispositivo Android');
-        btn.innerHTML = '<i class="fab fa-facebook-f"></i> Iniciar sesión con Facebook';
-        btn.disabled = false;
-    }
+    const b = document.getElementById('btnLogin');
+    b.innerHTML = '<i class="fas fa-circle-notch fa-spin"></i> Conectando...';
+    b.disabled = true;
+    if (window.AndroidInterface) window.AndroidInterface.loginFacebook();
 }
 
-// Mostrar pantalla principal
+function backToApp() { if (window.AndroidInterface) window.AndroidInterface.backToApp(); }
+
 function showMainScreen() {
     document.getElementById('userName').textContent = AppState.userName;
     showScreen('screen-main');
 }
 
-// Callback desde Android cuando el login es exitoso
-window.appCallbacks = {
-    onAlreadyLoggedIn: (userName, success) => {
-        if (success) {
-            AppState.isLoggedIn = true;
-            AppState.userName = userName;
-            saveToStorage();
-            showMainScreen();
-        }
-    },
-    
-    onGroupsLoaded: (groups) => {
-        AppState.groups = groups;
-        saveToStorage();
-        renderGroups();
-    },
-    
-    onPublishProgress: (current, total, groupName, success) => {
-        const progress = (current / total) * 100;
-        document.getElementById('progressFill').style.width = `${progress}%`;
-        document.getElementById('progressText').textContent = 
-            `Publicando en ${current} de ${total} grupos`;
-        
-        const details = document.getElementById('progressDetails');
-        const item = document.createElement('div');
-        item.className = `progress-item ${success ? 'success' : 'error'}`;
-        item.textContent = `${success ? '✓' : '✗'} ${groupName}`;
-        details.appendChild(item);
-    },
-    
-    onPublishComplete: (successCount, failCount) => {
-        document.getElementById('progressText').textContent = 
-            `Completado: ${successCount} éxitos, ${failCount} fallos`;
-        setTimeout(() => {
-            document.getElementById('progressModal').classList.remove('active');
-        }, 2000);
-    },
-    
-    onCaptchaRequired: () => {
-        document.getElementById('captchaModal').classList.add('active');
-    }
-};
-
-// Logout
 function logout() {
-    if (confirm('¿Cerrar sesión de Facebook?')) {
-        AppState.isLoggedIn = false;
-        AppState.userName = 'Usuario';
-        saveToStorage();
-        
-        if (window.AndroidInterface) {
-            window.AndroidInterface.logoutFacebook();
-        }
-        
-        showScreen('screen-login');
-        
-        // Resetear botón
-        const btn = document.getElementById('btnLogin');
-        btn.innerHTML = '<i class="fab fa-facebook-f"></i> Iniciar sesión con Facebook';
-        btn.disabled = false;
-    }
+    if (!confirm('¿Cerrar sesión?')) return;
+    AppState.isLoggedIn = false; AppState.userName = 'Usuario'; saveToStorage();
+    if (window.AndroidInterface) window.AndroidInterface.logoutFacebook();
+    showScreen('screen-login');
+    const b = document.getElementById('btnLogin');
+    b.innerHTML = '<i class="fab fa-facebook-f"></i> Iniciar sesión con Facebook';
+    b.disabled = false;
 }
 
-// Cargar grupos desde Facebook
 function loadGroups() {
     if (window.AndroidInterface) {
+        alert('Se abrirá Facebook para leer tus grupos. Espera unos segundos y vuelve a la app.');
         window.AndroidInterface.loadGroups();
     }
 }
 
-// Renderizar grupos
 function renderGroups() {
-    const container = document.getElementById('groupsList');
-    
-    if (AppState.groups.length === 0) {
-        container.innerHTML = `
-            <div class="empty-state">
-                <i class="fas fa-users"></i>
-                <p>No hay grupos cargados</p>
-                <button class="btn-link" onclick="loadGroups()">Cargar ahora</button>
-            </div>
-        `;
-        return;
-    }
-    
-    container.innerHTML = AppState.groups.map(group => `
+    const c = document.getElementById('groupsList');
+    if (!AppState.groups.length) { c.innerHTML = '<div class="empty-state"><i class="fas fa-users"></i><p>No hay grupos cargados</p></div>'; return; }
+    c.innerHTML = AppState.groups.map(g => `
         <div class="group-item">
-            <input type="checkbox" id="group-${group.id}" ${group.selected ? 'checked' : ''} 
-                   onchange="toggleGroup('${group.id}')">
-            <label for="group-${group.id}">${group.name}</label>
-        </div>
-    `).join('');
+            <input type="checkbox" id="g-${g.id}" ${g.selected ? 'checked' : ''} onchange="toggleGroup('${g.id}')">
+            <label for="g-${g.id}">${escapeHtml(g.name)}</label>
+        </div>`).join('');
 }
 
-// Toggle grupo
-function toggleGroup(groupId) {
-    const group = AppState.groups.find(g => g.id === groupId);
-    if (group) {
-        group.selected = !group.selected;
-        saveToStorage();
-    }
+function toggleGroup(id) {
+    const g = AppState.groups.find(x => x.id === id);
+    if (g) { g.selected = !g.selected; saveToStorage(); }
 }
 
-// Crear lista
 function createList() {
     const name = document.getElementById('newListName').value.trim();
-    if (!name) {
-        alert('Ingresa un nombre para la lista');
-        return;
-    }
-    
-    AppState.lists.push({
-        id: Date.now().toString(),
-        name: name,
-        groupIds: []
-    });
-    
+    if (!name) return alert('Ponle nombre a la lista');
+    const selected = AppState.groups.filter(g => g.selected).map(g => g.id);
+    AppState.lists.push({ id: Date.now().toString(), name, groupIds: selected });
     document.getElementById('newListName').value = '';
-    saveToStorage();
-    renderLists();
+    saveToStorage(); renderLists();
 }
 
-// Renderizar listas
 function renderLists() {
-    const container = document.getElementById('listsContainer');
-    
-    if (AppState.lists.length === 0) {
-        container.innerHTML = '<p style="text-align: center; color: var(--text-secondary);">No hay listas creadas</p>';
-        return;
-    }
-    
-    container.innerHTML = AppState.lists.map(list => `
+    const c = document.getElementById('listsContainer');
+    if (!AppState.lists.length) { c.innerHTML = '<p class="hint">No hay listas creadas</p>'; return; }
+    c.innerHTML = AppState.lists.map(l => `
         <div class="list-item">
             <i class="fas fa-list"></i>
-            <span>${list.name}</span>
-            <button class="btn-icon" onclick="deleteList('${list.id}')" style="margin-left: auto;">
-                <i class="fas fa-trash"></i>
-            </button>
-        </div>
-    `).join('');
+            <span style="flex:1">${escapeHtml(l.name)} (${l.groupIds.length} grupos)</span>
+            <button class="btn-icon" onclick="deleteList('${l.id}')"><i class="fas fa-trash"></i></button>
+        </div>`).join('');
 }
 
-// Eliminar lista
-function deleteList(listId) {
-    AppState.lists = AppState.lists.filter(l => l.id !== listId);
-    saveToStorage();
-    renderLists();
-}
+function deleteList(id) { AppState.lists = AppState.lists.filter(l => l.id !== id); saveToStorage(); renderLists(); }
 
-// Seleccionar archivos
-function selectFiles() {
-    if (window.AndroidInterface) {
-        window.AndroidInterface.selectFiles();
-    }
-}
+function selectFiles() { if (window.AndroidInterface) window.AndroidInterface.selectFiles(); }
 
-// Iniciar publicación
 function startPublishing() {
     const text = document.getElementById('publishText').value.trim();
-    const groupList = document.getElementById('groupList').value;
-    
-    if (!text) {
-        alert('Escribe un mensaje para publicar');
-        return;
-    }
-    
-    if (!groupList) {
-        alert('Selecciona una lista de grupos');
-        return;
-    }
-    
-    if (window.AndroidInterface) {
-        window.AndroidInterface.startPublishing(text, groupList, JSON.stringify(AppState.selectedFiles));
-    }
+    const list = document.getElementById('groupList').value;
+    if (!text) return alert('Escribe un mensaje');
+    if (!list) return alert('Selecciona una lista');
+    if (window.AndroidInterface) window.AndroidInterface.startPublishing(text, list, JSON.stringify(AppState.selectedFiles));
 }
 
-// Cancelar publicación
-function cancelPublishing() {
-    AppState.isPublishing = false;
-    document.getElementById('progressModal').classList.remove('active');
-    
-    if (window.AndroidInterface) {
-        window.AndroidInterface.cancelPublishing();
-    }
-}
+function cancelPublishing() { document.getElementById('progressModal').classList.remove('active'); if (window.AndroidInterface) window.AndroidInterface.cancelPublishing(); }
+function captchaResolved() { document.getElementById('captchaModal').classList.remove('active'); if (window.AndroidInterface) window.AndroidInterface.captchaResolved(); }
 
-// Captcha resuelto
-function captchaResolved() {
-    document.getElementById('captchaModal').classList.remove('active');
-    
-    if (window.AndroidInterface) {
-        window.AndroidInterface.captchaResolved();
-    }
-}
-
-// Guardar plantilla
 function saveTemplate() {
-    const name = document.getElementById('templateName').value.trim();
-    const text = document.getElementById('templateText').value.trim();
-    
-    if (!name || !text) {
-        alert('Completa el nombre y el texto de la plantilla');
-        return;
-    }
-    
-    AppState.templates.push({
-        id: Date.now().toString(),
-        name: name,
-        text: text
-    });
-    
+    const n = document.getElementById('templateName').value.trim();
+    const t = document.getElementById('templateText').value.trim();
+    if (!n || !t) return alert('Completa nombre y texto');
+    AppState.templates.push({ id: Date.now().toString(), name: n, text: t });
     document.getElementById('templateName').value = '';
     document.getElementById('templateText').value = '';
-    saveToStorage();
-    renderTemplates();
+    saveToStorage(); renderTemplates();
 }
 
-// Renderizar plantillas
 function renderTemplates() {
-    const container = document.getElementById('templatesList');
-    
-    if (AppState.templates.length === 0) {
-        container.innerHTML = '<p style="text-align: center; color: var(--text-secondary);">No hay plantillas guardadas</p>';
-        return;
-    }
-    
-    container.innerHTML = AppState.templates.map(template => `
+    const c = document.getElementById('templatesList');
+    if (!AppState.templates.length) { c.innerHTML = '<p class="hint">No hay plantillas</p>'; return; }
+    c.innerHTML = AppState.templates.map(t => `
         <div class="template-item">
-            <div style="flex: 1;">
-                <strong>${template.name}</strong>
-                <p style="font-size: 12px; color: var(--text-secondary); margin-top: 5px;">
-                    ${template.text.substring(0, 50)}...
-                </p>
-            </div>
-            <button class="btn-icon" onclick="deleteTemplate('${template.id}')">
-                <i class="fas fa-trash"></i>
-            </button>
-        </div>
-    `).join('');
+            <div style="flex:1"><strong>${escapeHtml(t.name)}</strong><p class="hint">${escapeHtml(t.text.substring(0, 60))}...</p></div>
+            <button class="btn-icon" onclick="deleteTemplate('${t.id}')"><i class="fas fa-trash"></i></button>
+        </div>`).join('');
 }
 
-// Eliminar plantilla
-function deleteTemplate(templateId) {
-    AppState.templates = AppState.templates.filter(t => t.id !== templateId);
-    saveToStorage();
-    renderTemplates();
-}
+function deleteTemplate(id) { AppState.templates = AppState.templates.filter(t => t.id !== id); saveToStorage(); renderTemplates(); }
 
-// Programar publicación
 function schedulePublish() {
-    const dateTime = document.getElementById('scheduleDateTime').value;
-    const text = document.getElementById('scheduleText').value.trim();
-    const groupList = document.getElementById('scheduleGroupList').value;
-    
-    if (!dateTime || !text || !groupList) {
-        alert('Completa todos los campos');
-        return;
-    }
-    
-    AppState.scheduled.push({
-        id: Date.now().toString(),
-        dateTime: dateTime,
-        text: text,
-        groupList: groupList
-    });
-    
+    const d = document.getElementById('scheduleDateTime').value;
+    const t = document.getElementById('scheduleText').value.trim();
+    const g = document.getElementById('scheduleGroupList').value;
+    if (!d || !t || !g) return alert('Completa todos los campos');
+    AppState.scheduled.push({ id: Date.now().toString(), dateTime: d, text: t, groupList: g });
     document.getElementById('scheduleDateTime').value = '';
     document.getElementById('scheduleText').value = '';
-    saveToStorage();
-    renderScheduled();
+    saveToStorage(); renderScheduled();
 }
 
-// Renderizar programadas
 function renderScheduled() {
-    const container = document.getElementById('scheduledList');
-    
-    if (AppState.scheduled.length === 0) {
-        container.innerHTML = '<p style="text-align: center; color: var(--text-secondary);">No hay publicaciones programadas</p>';
-        return;
-    }
-    
-    container.innerHTML = AppState.scheduled.map(item => `
+    const c = document.getElementById('scheduledList');
+    if (!AppState.scheduled.length) { c.innerHTML = '<p class="hint">No hay programaciones</p>'; return; }
+    c.innerHTML = AppState.scheduled.map(s => `
         <div class="scheduled-item">
             <i class="fas fa-calendar"></i>
-            <div style="flex: 1;">
-                <strong>${new Date(item.dateTime).toLocaleString()}</strong>
-                <p style="font-size: 12px; color: var(--text-secondary);">${item.text.substring(0, 30)}...</p>
-            </div>
-            <button class="btn-icon" onclick="deleteScheduled('${item.id}')">
-                <i class="fas fa-trash"></i>
-            </button>
-        </div>
-    `).join('');
+            <div style="flex:1"><strong>${new Date(s.dateTime).toLocaleString()}</strong><p class="hint">${escapeHtml(s.text.substring(0, 40))}</p></div>
+            <button class="btn-icon" onclick="deleteScheduled('${s.id}')"><i class="fas fa-trash"></i></button>
+        </div>`).join('');
 }
 
-// Eliminar programada
-function deleteScheduled(id) {
-    AppState.scheduled = AppState.scheduled.filter(s => s.id !== id);
-    saveToStorage();
-    renderScheduled();
-}
+function deleteScheduled(id) { AppState.scheduled = AppState.scheduled.filter(s => s.id !== id); saveToStorage(); renderScheduled(); }
 
-// Guardar configuración
 function saveSettings() {
     AppState.settings = {
-        intervalMin: parseInt(document.getElementById('intervalMin').value),
-        intervalMax: parseInt(document.getElementById('intervalMax').value),
-        pauseAfterGroups: parseInt(document.getElementById('pauseAfterGroups').value),
-        pauseMin: parseInt(document.getElementById('pauseMin').value),
-        pauseMax: parseInt(document.getElementById('pauseMax').value),
+        intervalMin: parseInt(document.getElementById('intervalMin').value) || 5,
+        intervalMax: parseInt(document.getElementById('intervalMax').value) || 20,
+        pauseAfterGroups: parseInt(document.getElementById('pauseAfterGroups').value) || 10,
+        pauseMin: parseInt(document.getElementById('pauseMin').value) || 10,
+        pauseMax: parseInt(document.getElementById('pauseMax').value) || 30,
         backgroundMode: document.getElementById('backgroundMode').checked,
         keepScreenOn: document.getElementById('keepScreenOn').checked
     };
-    
-    saveToStorage();
-    alert('✓ Configuración guardada');
+    saveToStorage(); alert('✓ Configuración guardada');
 }
 
-// Cargar configuración en UI
 function loadSettingsUI() {
-    document.getElementById('intervalMin').value = AppState.settings.intervalMin;
-    document.getElementById('intervalMax').value = AppState.settings.intervalMax;
-    document.getElementById('pauseAfterGroups').value = AppState.settings.pauseAfterGroups;
-    document.getElementById('pauseMin').value = AppState.settings.pauseMin;
-    document.getElementById('pauseMax').value = AppState.settings.pauseMax;
-    document.getElementById('backgroundMode').checked = AppState.settings.backgroundMode;
-    document.getElementById('keepScreenOn').checked = AppState.settings.keepScreenOn;
+    const s = AppState.settings;
+    document.getElementById('intervalMin').value = s.intervalMin;
+    document.getElementById('intervalMax').value = s.intervalMax;
+    document.getElementById('pauseAfterGroups').value = s.pauseAfterGroups;
+    document.getElementById('pauseMin').value = s.pauseMin;
+    document.getElementById('pauseMax').value = s.pauseMax;
+    document.getElementById('backgroundMode').checked = s.backgroundMode;
+    document.getElementById('keepScreenOn').checked = s.keepScreenOn;
 }
 
-// Limpiar historial
-function clearHistory() {
-    if (confirm('¿Eliminar todo el historial?')) {
-        AppState.history = [];
-        saveToStorage();
-        renderHistory();
-    }
-}
+function clearHistory() { if (confirm('¿Borrar historial?')) { AppState.history = []; saveToStorage(); renderHistory(); } }
 
-// Renderizar historial
 function renderHistory() {
-    const container = document.getElementById('historyList');
-    
-    if (AppState.history.length === 0) {
-        container.innerHTML = `
-            <div class="empty-state">
-                <i class="fas fa-history"></i>
-                <p>No hay publicaciones en el historial</p>
-            </div>
-        `;
-        return;
-    }
-    
-    container.innerHTML = AppState.history.map(item => `
+    const c = document.getElementById('historyList');
+    if (!AppState.history.length) { c.innerHTML = '<div class="empty-state"><i class="fas fa-history"></i><p>Sin publicaciones</p></div>'; return; }
+    c.innerHTML = AppState.history.map(h => `
         <div class="history-item">
-            <i class="fas fa-${item.success ? 'check-circle' : 'times-circle'}" 
-               style="color: ${item.success ? 'var(--success)' : 'var(--danger)'}"></i>
-            <div style="flex: 1;">
-                <strong>${item.groupName}</strong>
-                <p style="font-size: 12px; color: var(--text-secondary);">
-                    ${new Date(item.timestamp).toLocaleString()}
-                </p>
-            </div>
-        </div>
-    `).join('');
+            <i class="fas fa-${h.success ? 'check-circle' : 'times-circle'}" style="color:${h.success ? 'var(--success)' : 'var(--danger)'}"></i>
+            <div style="flex:1"><strong>${escapeHtml(h.groupName)}</strong><p class="hint">${new Date(h.timestamp).toLocaleString()}</p></div>
+        </div>`).join('');
 }
 
-// Almacenamiento local
-function saveToStorage() {
-    localStorage.setItem('zulribotface_state', JSON.stringify(AppState));
-}
+function saveToStorage() { try { localStorage.setItem('zulribotface_state', JSON.stringify(AppState)); } catch(e) {} }
 
 function loadFromStorage() {
-    const saved = localStorage.getItem('zulribotface_state');
-    if (saved) {
-        try {
-            const parsed = JSON.parse(saved);
-            Object.assign(AppState, parsed);
-        } catch (e) {
-            console.error('Error cargando estado:', e);
-        }
-    }
+    try { const s = localStorage.getItem('zulribotface_state'); if (s) Object.assign(AppState, JSON.parse(s)); } catch(e) {}
+}
+
+function escapeHtml(str) {
+    return String(str).replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
 }
