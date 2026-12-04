@@ -20,13 +20,13 @@
             </div>
             
             <div class="login-status" id="loginStatus">
-                <i class="fas fa-circle-notch fa-spin"></i>
-                <span>Verificando sesión...</span>
+                <i class="fas fa-user-circle"></i>
+                <span>Conecta tu cuenta de Facebook</span>
             </div>
             
-            <button class="btn-primary" id="btnLogin" onclick="startFacebookLogin()">
+            <button class="btn-primary btn-facebook" id="btnLogin" onclick="startFacebookLogin()">
                 <i class="fab fa-facebook-f"></i>
-                Iniciar sesión en Facebook
+                Iniciar sesión con Facebook
             </button>
             
             <div class="feature-list">
@@ -55,10 +55,10 @@
                 </div>
                 <div>
                     <h2 id="userName">Usuario</h2>
-                    <p class="status-online">● Conectado</p>
+                    <p class="status-online"><i class="fas fa-circle" style="font-size: 8px;"></i> Conectado a Facebook</p>
                 </div>
             </div>
-            <button class="btn-icon" onclick="logout()">
+            <button class="btn-icon" onclick="logout()" title="Cerrar sesión">
                 <i class="fas fa-sign-out-alt"></i>
             </button>
         </div>
@@ -370,7 +370,6 @@
         <div class="modal-content warning">
             <h3><i class="fas fa-exclamation-triangle"></i> Verificación requerida</h3>
             <p>Facebook solicita una verificación. Por favor, resuélvela manualmente.</p>
-            <div id="captchaContainer"></div>
             <button class="btn-primary" onclick="captchaResolved()">
                 <i class="fas fa-check"></i>
                 Ya resolví el captcha

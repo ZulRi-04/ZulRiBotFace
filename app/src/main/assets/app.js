@@ -43,7 +43,7 @@ function showScreen(screenId) {
     } else if (screenId === 'screen-schedule') {
         renderScheduled();
     } else if (screenId === 'screen-settings') {
-        loadSettings();
+        loadSettingsUI();
     }
 }
 
@@ -51,31 +51,22 @@ function showScreen(screenId) {
 function checkLoginStatus() {
     if (AppState.isLoggedIn) {
         showMainScreen();
-    } else {
-        document.getElementById('loginStatus').innerHTML = `
-            <i class="fas fa-user-circle"></i>
-            <span>No has iniciado sesión</span>
-        `;
     }
 }
 
 // Iniciar login de Facebook
 function startFacebookLogin() {
+    const btn = document.getElementById('btnLogin');
+    btn.innerHTML = '<i class="fas fa-circle-notch fa-spin"></i> Conectando con Facebook...';
+    btn.disabled = true;
+    
     if (window.AndroidInterface) {
         window.AndroidInterface.loginFacebook();
     } else {
-        // Simulación para pruebas en navegador
-        alert('En el dispositivo real, esto abrirá Facebook para iniciar sesión');
-        simulateLogin();
+        alert('Esta función solo funciona en el dispositivo Android');
+        btn.innerHTML = '<i class="fab fa-facebook-f"></i> Iniciar sesión con Facebook';
+        btn.disabled = false;
     }
-}
-
-// Simular login (para pruebas)
-function simulateLogin() {
-    AppState.isLoggedIn = true;
-    AppState.userName = 'Usuario de Prueba';
-    saveToStorage();
-    showMainScreen();
 }
 
 // Mostrar pantalla principal
@@ -84,14 +75,66 @@ function showMainScreen() {
     showScreen('screen-main');
 }
 
+// Callback desde Android cuando el login es exitoso
+window.appCallbacks = {
+    onAlreadyLoggedIn: (userName, success) => {
+        if (success) {
+            AppState.isLoggedIn = true;
+            AppState.userName = userName;
+            saveToStorage();
+            showMainScreen();
+        }
+    },
+    
+    onGroupsLoaded: (groups) => {
+        AppState.groups = groups;
+        saveToStorage();
+        renderGroups();
+    },
+    
+    onPublishProgress: (current, total, groupName, success) => {
+        const progress = (current / total) * 100;
+        document.getElementById('progressFill').style.width = `${progress}%`;
+        document.getElementById('progressText').textContent = 
+            `Publicando en ${current} de ${total} grupos`;
+        
+        const details = document.getElementById('progressDetails');
+        const item = document.createElement('div');
+        item.className = `progress-item ${success ? 'success' : 'error'}`;
+        item.textContent = `${success ? '✓' : '✗'} ${groupName}`;
+        details.appendChild(item);
+    },
+    
+    onPublishComplete: (successCount, failCount) => {
+        document.getElementById('progressText').textContent = 
+            `Completado: ${successCount} éxitos, ${failCount} fallos`;
+        setTimeout(() => {
+            document.getElementById('progressModal').classList.remove('active');
+        }, 2000);
+    },
+    
+    onCaptchaRequired: () => {
+        document.getElementById('captchaModal').classList.add('active');
+    }
+};
+
 // Logout
 function logout() {
     if (confirm('¿Cerrar sesión de Facebook?')) {
         AppState.isLoggedIn = false;
         AppState.userName = 'Usuario';
         saveToStorage();
+        
+        if (window.AndroidInterface) {
+            window.AndroidInterface.logoutFacebook();
+        }
+        
         showScreen('screen-login');
-        checkLoginStatus();
+        
+        // Resetear botón
+        const btn = document.getElementById('btnLogin');
+        btn.innerHTML = '<i class="fab fa-facebook-f"></i> Iniciar sesión con Facebook';
+        btn.disabled = false;
     }
 }
 
@@ -99,15 +142,6 @@ function logout() {
 function loadGroups() {
     if (window.AndroidInterface) {
         window.AndroidInterface.loadGroups();
-    } else {
-        // Simulación
-        AppState.groups = [
-            { id: '1', name: 'Grupo de Ventas', member: true },
-            { id: '2', name: 'Grupo de Tecnología', member: true },
-            { id: '3', name: 'Grupo de Música', member: true }
-        ];
-        saveToStorage();
-        renderGroups();
     }
 }
 
@@ -194,8 +228,6 @@ function deleteList(listId) {
 function selectFiles() {
     if (window.AndroidInterface) {
         window.AndroidInterface.selectFiles();
-    } else {
-        alert('En el dispositivo real, esto abrirá el selector de archivos');
     }
 }
 
@@ -216,8 +248,6 @@ function startPublishing() {
     
     if (window.AndroidInterface) {
         window.AndroidInterface.startPublishing(text, groupList, JSON.stringify(AppState.selectedFiles));
-    } else {
-        alert('Simulación: Publicando en grupos...');
     }
 }
 
@@ -360,11 +390,11 @@ function saveSettings() {
     };
     
     saveToStorage();
-    alert('Configuración guardada');
+    alert('✓ Configuración guardada');
 }
 
-// Cargar configuración
-function loadSettings() {
+// Cargar configuración en UI
+function loadSettingsUI() {
     document.getElementById('intervalMin').value = AppState.settings.intervalMin;
     document.getElementById('intervalMax').value = AppState.settings.intervalMax;
     document.getElementById('pauseAfterGroups').value = AppState.settings.pauseAfterGroups;
@@ -419,46 +449,11 @@ function saveToStorage() {
 function loadFromStorage() {
     const saved = localStorage.getItem('zulribotface_state');
     if (saved) {
-        const parsed = JSON.parse(saved);
-        Object.assign(AppState, parsed);
+        try {
+            const parsed = JSON.parse(saved);
+            Object.assign(AppState, parsed);
+        } catch (e) {
+            console.error('Error cargando estado:', e);
+        }
     }
 }
-
-// Funciones expuestas para Android
-window.appCallbacks = {
-    onLoginSuccess: (userName) => {
-        AppState.isLoggedIn = true;
-        AppState.userName = userName;
-        saveToStorage();
-        showMainScreen();
-    },
-    
-    onGroupsLoaded: (groups) => {
-        AppState.groups = groups;
-        saveToStorage();
-        renderGroups();
-    },
-    
-    onPublishProgress: (current, total, groupName, success) => {
-        const progress = (current / total) * 100;
-        document.getElementById('progressFill').style.width = `${progress}%`;
-        document.getElementById('progressText').textContent = 
-            `Publicando en ${current} de ${total} grupos`;
-        
-        const details = document.getElementById('progressDetails');
-        const item = document.createElement('div');
-        item.className = `progress-item ${success ? 'success' : 'error'}`;
-        item.textContent = `${success ? '✓' : '✗'} ${groupName}`;
-        details.appendChild(item);
-    },
-    
-    onPublishComplete: (successCount, failCount) => {
-        document.getElementById('progressText').textContent = 
-            `Completado: ${successCount} éxitos, ${failCount} fallos`;
-        document.getElementById('progressModal').classList.remove('active');
-    },
-    
-    onCaptchaRequired: () => {
-        document.getElementById('captchaModal').classList.add('active');
-    }
-};
