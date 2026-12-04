@@ -4,35 +4,380 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>ZulRi Bot Face</title>
-    <style>
-        * { margin: 0; padding: 0; box-sizing: border-box; }
-        body {
-            font-family: 'Segoe UI', Tahoma, sans-serif;
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-            min-height: 100vh;
-            display: flex;
-            justify-content: center;
-            align-items: center;
-            color: white;
-        }
-        .container { text-align: center; padding: 40px; }
-        .logo { font-size: 48px; font-weight: bold; margin-bottom: 20px; text-shadow: 2px 2px 4px rgba(0,0,0,0.3); }
-        .subtitle { font-size: 18px; opacity: 0.9; margin-bottom: 40px; }
-        .btn {
-            background: white; color: #667eea; border: none;
-            padding: 15px 40px; font-size: 18px; font-weight: bold;
-            border-radius: 50px; cursor: pointer;
-            box-shadow: 0 4px 15px rgba(0,0,0,0.2);
-            transition: all 0.3s ease;
-        }
-        .btn:active { transform: translateY(0); }
-    </style>
+    <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
 </head>
 <body>
-    <div class="container">
-        <div class="logo">🤖 ZulRi Bot Face</div>
-        <div class="subtitle">Auto-publicador inteligente para Facebook</div>
-        <button class="btn" onclick="alert('¡Funciona!')">Comenzar</button>
+    <!-- Pantalla de Login -->
+    <div id="screen-login" class="screen active">
+        <div class="login-container">
+            <div class="logo-section">
+                <div class="logo-icon">
+                    <i class="fas fa-robot"></i>
+                </div>
+                <h1>ZulRi Bot Face</h1>
+                <p class="subtitle">Auto-publicador inteligente para Facebook</p>
+            </div>
+            
+            <div class="login-status" id="loginStatus">
+                <i class="fas fa-circle-notch fa-spin"></i>
+                <span>Verificando sesión...</span>
+            </div>
+            
+            <button class="btn-primary" id="btnLogin" onclick="startFacebookLogin()">
+                <i class="fab fa-facebook-f"></i>
+                Iniciar sesión en Facebook
+            </button>
+            
+            <div class="feature-list">
+                <div class="feature-item">
+                    <i class="fas fa-users"></i>
+                    <span>Publica en múltiples grupos</span>
+                </div>
+                <div class="feature-item">
+                    <i class="fas fa-clock"></i>
+                    <span>Intervalos aleatorios seguros</span>
+                </div>
+                <div class="feature-item">
+                    <i class="fas fa-shield-alt"></i>
+                    <span>Simulación de comportamiento humano</span>
+                </div>
+            </div>
+        </div>
     </div>
+
+    <!-- Pantalla Principal (Menú) -->
+    <div id="screen-main" class="screen">
+        <div class="header">
+            <div class="user-info">
+                <div class="avatar">
+                    <i class="fas fa-user"></i>
+                </div>
+                <div>
+                    <h2 id="userName">Usuario</h2>
+                    <p class="status-online">● Conectado</p>
+                </div>
+            </div>
+            <button class="btn-icon" onclick="logout()">
+                <i class="fas fa-sign-out-alt"></i>
+            </button>
+        </div>
+
+        <div class="menu-grid">
+            <div class="menu-card" onclick="showScreen('screen-publish')">
+                <div class="card-icon publish">
+                    <i class="fas fa-paper-plane"></i>
+                </div>
+                <h3>Nueva Publicación</h3>
+                <p>Publicar en grupos</p>
+            </div>
+
+            <div class="menu-card" onclick="showScreen('screen-groups')">
+                <div class="card-icon groups">
+                    <i class="fas fa-users"></i>
+                </div>
+                <h3>Mis Grupos</h3>
+                <p>Gestionar listas</p>
+            </div>
+
+            <div class="menu-card" onclick="showScreen('screen-templates')">
+                <div class="card-icon templates">
+                    <i class="fas fa-file-alt"></i>
+                </div>
+                <h3>Plantillas</h3>
+                <p>Mensajes guardados</p>
+            </div>
+
+            <div class="menu-card" onclick="showScreen('screen-schedule')">
+                <div class="card-icon schedule">
+                    <i class="fas fa-calendar-alt"></i>
+                </div>
+                <h3>Programar</h3>
+                <p>Publicaciones futuras</p>
+            </div>
+
+            <div class="menu-card" onclick="showScreen('screen-history')">
+                <div class="card-icon history">
+                    <i class="fas fa-history"></i>
+                </div>
+                <h3>Historial</h3>
+                <p>Publicaciones realizadas</p>
+            </div>
+
+            <div class="menu-card" onclick="showScreen('screen-settings')">
+                <div class="card-icon settings">
+                    <i class="fas fa-cog"></i>
+                </div>
+                <h3>Configuración</h3>
+                <p>Intervalos y opciones</p>
+            </div>
+        </div>
+    </div>
+
+    <!-- Pantalla de Nueva Publicación -->
+    <div id="screen-publish" class="screen">
+        <div class="screen-header">
+            <button class="btn-back" onclick="showScreen('screen-main')">
+                <i class="fas fa-arrow-left"></i>
+            </button>
+            <h2>Nueva Publicación</h2>
+        </div>
+
+        <div class="content">
+            <div class="input-group">
+                <label>Texto de la publicación</label>
+                <textarea id="publishText" placeholder="¿Qué quieres publicar?" rows="5"></textarea>
+            </div>
+
+            <div class="input-group">
+                <label>Seleccionar lista de grupos</label>
+                <select id="groupList">
+                    <option value="">-- Selecciona una lista --</option>
+                    <option value="all">Todos los grupos</option>
+                </select>
+            </div>
+
+            <div class="input-group">
+                <label>Adjuntar archivos</label>
+                <div class="file-upload">
+                    <button class="btn-secondary" onclick="selectFiles()">
+                        <i class="fas fa-camera"></i>
+                        Seleccionar fotos/videos
+                    </button>
+                    <div id="fileList" class="file-list"></div>
+                </div>
+            </div>
+
+            <button class="btn-primary btn-large" onclick="startPublishing()">
+                <i class="fas fa-rocket"></i>
+                Iniciar Publicación
+            </button>
+        </div>
+    </div>
+
+    <!-- Pantalla de Configuración -->
+    <div id="screen-settings" class="screen">
+        <div class="screen-header">
+            <button class="btn-back" onclick="showScreen('screen-main')">
+                <i class="fas fa-arrow-left"></i>
+            </button>
+            <h2>Configuración</h2>
+        </div>
+
+        <div class="content">
+            <div class="settings-section">
+                <h3><i class="fas fa-clock"></i> Intervalos</h3>
+                
+                <div class="input-group">
+                    <label>Intervalo corto (segundos)</label>
+                    <div class="range-inputs">
+                        <input type="number" id="intervalMin" value="5" min="1" max="60">
+                        <span>a</span>
+                        <input type="number" id="intervalMax" value="20" min="1" max="60">
+                    </div>
+                </div>
+
+                <div class="input-group">
+                    <label>Pausa larga después de X grupos</label>
+                    <input type="number" id="pauseAfterGroups" value="10" min="1" max="100">
+                </div>
+
+                <div class="input-group">
+                    <label>Duración de pausa larga (minutos)</label>
+                    <div class="range-inputs">
+                        <input type="number" id="pauseMin" value="10" min="1" max="120">
+                        <span>a</span>
+                        <input type="number" id="pauseMax" value="30" min="1" max="120">
+                    </div>
+                </div>
+            </div>
+
+            <div class="settings-section">
+                <h3><i class="fas fa-mobile-alt"></i> Modo de trabajo</h3>
+                
+                <div class="toggle-option">
+                    <div>
+                        <strong>Modo segundo plano</strong>
+                        <p>Trabajar con pantalla apagada</p>
+                    </div>
+                    <label class="switch">
+                        <input type="checkbox" id="backgroundMode">
+                        <span class="slider"></span>
+                    </label>
+                </div>
+
+                <div class="toggle-option">
+                    <div>
+                        <strong>Mantener pantalla encendida</strong>
+                        <p>Más seguro, gasta más batería</p>
+                    </div>
+                    <label class="switch">
+                        <input type="checkbox" id="keepScreenOn" checked>
+                        <span class="slider"></span>
+                    </label>
+                </div>
+            </div>
+
+            <button class="btn-primary" onclick="saveSettings()">
+                <i class="fas fa-save"></i>
+                Guardar configuración
+            </button>
+        </div>
+    </div>
+
+    <!-- Pantalla de Grupos -->
+    <div id="screen-groups" class="screen">
+        <div class="screen-header">
+            <button class="btn-back" onclick="showScreen('screen-main')">
+                <i class="fas fa-arrow-left"></i>
+            </button>
+            <h2>Mis Grupos</h2>
+        </div>
+
+        <div class="content">
+            <button class="btn-secondary" onclick="loadGroups()">
+                <i class="fas fa-sync-alt"></i>
+                Cargar grupos de Facebook
+            </button>
+
+            <div id="groupsList" class="groups-list">
+                <div class="empty-state">
+                    <i class="fas fa-users"></i>
+                    <p>No hay grupos cargados</p>
+                    <button class="btn-link" onclick="loadGroups()">Cargar ahora</button>
+                </div>
+            </div>
+
+            <div class="input-group">
+                <label>Crear nueva lista</label>
+                <div class="input-with-button">
+                    <input type="text" id="newListName" placeholder="Nombre de la lista">
+                    <button class="btn-secondary" onclick="createList()">
+                        <i class="fas fa-plus"></i>
+                    </button>
+                </div>
+            </div>
+
+            <div id="listsContainer" class="lists-container"></div>
+        </div>
+    </div>
+
+    <!-- Pantalla de Plantillas -->
+    <div id="screen-templates" class="screen">
+        <div class="screen-header">
+            <button class="btn-back" onclick="showScreen('screen-main')">
+                <i class="fas fa-arrow-left"></i>
+            </button>
+            <h2>Plantillas</h2>
+        </div>
+
+        <div class="content">
+            <div class="input-group">
+                <label>Nombre de la plantilla</label>
+                <input type="text" id="templateName" placeholder="Ej: Venta de productos">
+            </div>
+
+            <div class="input-group">
+                <label>Texto de la plantilla</label>
+                <textarea id="templateText" placeholder="Escribe el mensaje..." rows="5"></textarea>
+            </div>
+
+            <button class="btn-primary" onclick="saveTemplate()">
+                <i class="fas fa-save"></i>
+                Guardar plantilla
+            </button>
+
+            <div id="templatesList" class="templates-list"></div>
+        </div>
+    </div>
+
+    <!-- Pantalla de Historial -->
+    <div id="screen-history" class="screen">
+        <div class="screen-header">
+            <button class="btn-back" onclick="showScreen('screen-main')">
+                <i class="fas fa-arrow-left"></i>
+            </button>
+            <h2>Historial</h2>
+            <button class="btn-icon" onclick="clearHistory()">
+                <i class="fas fa-trash"></i>
+            </button>
+        </div>
+
+        <div class="content">
+            <div id="historyList" class="history-list">
+                <div class="empty-state">
+                    <i class="fas fa-history"></i>
+                    <p>No hay publicaciones en el historial</p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Pantalla de Programación -->
+    <div id="screen-schedule" class="screen">
+        <div class="screen-header">
+            <button class="btn-back" onclick="showScreen('screen-main')">
+                <i class="fas fa-arrow-left"></i>
+            </button>
+            <h2>Programar Publicación</h2>
+        </div>
+
+        <div class="content">
+            <div class="input-group">
+                <label>Fecha y hora</label>
+                <input type="datetime-local" id="scheduleDateTime">
+            </div>
+
+            <div class="input-group">
+                <label>Texto</label>
+                <textarea id="scheduleText" placeholder="Mensaje..." rows="4"></textarea>
+            </div>
+
+            <div class="input-group">
+                <label>Lista de grupos</label>
+                <select id="scheduleGroupList">
+                    <option value="">-- Selecciona --</option>
+                </select>
+            </div>
+
+            <button class="btn-primary" onclick="schedulePublish()">
+                <i class="fas fa-calendar-check"></i>
+                Programar
+            </button>
+
+            <div id="scheduledList" class="scheduled-list"></div>
+        </div>
+    </div>
+
+    <!-- Modal de Progreso -->
+    <div id="progressModal" class="modal">
+        <div class="modal-content">
+            <h3><i class="fas fa-rocket"></i> Publicando...</h3>
+            <div class="progress-bar">
+                <div class="progress-fill" id="progressFill"></div>
+            </div>
+            <p id="progressText">Preparando...</p>
+            <div id="progressDetails" class="progress-details"></div>
+            <button class="btn-secondary" onclick="cancelPublishing()">
+                <i class="fas fa-stop"></i>
+                Cancelar
+            </button>
+        </div>
+    </div>
+
+    <!-- Modal de Captcha -->
+    <div id="captchaModal" class="modal">
+        <div class="modal-content warning">
+            <h3><i class="fas fa-exclamation-triangle"></i> Verificación requerida</h3>
+            <p>Facebook solicita una verificación. Por favor, resuélvela manualmente.</p>
+            <div id="captchaContainer"></div>
+            <button class="btn-primary" onclick="captchaResolved()">
+                <i class="fas fa-check"></i>
+                Ya resolví el captcha
+            </button>
+        </div>
+    </div>
+
+    <script src="app.js"></script>
 </body>
 </html>
