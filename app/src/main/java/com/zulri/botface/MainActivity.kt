@@ -162,6 +162,12 @@ class MainActivity : AppCompatActivity() {
         }, 3000)
     }
 
+    private fun returnToApp() {
+        isFacebookMode = false
+        isExtractingGroups = false
+        webView?.loadUrl(APP_URL)
+    }
+
     inner class AndroidBridge {
 
         @JavascriptInterface
@@ -174,11 +180,7 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun backToApp() {
-            runOnUiThread {
-                isFacebookMode = false
-                isExtractingGroups = false
-                webView?.loadUrl(APP_URL)
-            }
+            runOnUiThread { returnToApp() }
         }
 
         @JavascriptInterface
@@ -255,7 +257,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onBackPressed() {
         if (isFacebookMode) {
-            backToApp()
+            returnToApp()
         } else if (webView?.canGoBack() == true) {
             webView?.goBack()
         } else {
