@@ -3,10 +3,12 @@ package com.zulri.botface
 import android.annotation.SuppressLint
 import android.os.Bundle
 import android.util.Log
+import android.view.View
 import android.view.WindowManager
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
@@ -18,6 +20,7 @@ class MainActivity : AppCompatActivity() {
 
     private var webView: WebView? = null
     private var isFacebookMode = false
+    private var loginHandled = false
     private var isExtractingProfile = false
     private var isExtractingGroups = false
     private var isPublishing = false
@@ -74,35 +77,48 @@ class MainActivity : AppCompatActivity() {
         webView?.addJavascriptInterface(AndroidBridge(), "AndroidInterface")
 
         webView?.webViewClient = object : WebViewClient() {
+            
+            override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                val url = request?.url?.toString() ?: return false
+                Log.d(TAG, "Interceptando URL: $url")
+                
+                if (url.startsWith("intent://") && url.contains("com.facebook.katana")) {
+                    Log.d(TAG, "Bloqueando intent de Facebook app")
+                    return true
+                }
+                
+                if (url.startsWith("fb://")) {
+                    Log.d(TAG, "Bloqueando fb://")
+                    return true
+                }
+                
+                return false
+            }
+            
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
                 Log.d(TAG, "=== Página: $url ===")
 
                 if (url == null) return
 
-                // Solo procesar si estamos en modo Facebook
-                if (isFacebookMode && url.contains("facebook.com")) {
+                if (isFacebookMode && !loginHandled && url.contains("facebook.com")) {
                     handleFacebookLogin(url)
                 }
 
-                // Extraer perfil solo si estamos en la página de perfil
                 if (isExtractingProfile && url.contains("facebook.com/me")) {
                     extractProfileData()
                 }
 
-                // Extraer grupos solo si estamos en la página de grupos
                 if (isExtractingGroups && url.contains("facebook.com/groups")) {
                     extractGroupsData()
                 }
 
-                // Modo publicación
                 if (isPublishing) handlePublishingStep(url)
             }
         }
 
         webView?.webChromeClient = WebChromeClient()
 
-        // Cargar estado desde SharedPreferences
         val prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
         val isLoggedIn = prefs.getBoolean(KEY_LOGGED_IN, false)
 
@@ -131,54 +147,43 @@ class MainActivity : AppCompatActivity() {
         if (!hasFacebookSession()) return
 
         Log.d(TAG, "✓ Login confirmado")
+        loginHandled = true
         isFacebookMode = false
         isExtractingProfile = true
         
-        // Ir al perfil para extraer datos
         webView?.loadUrl(FB_PROFILE_URL)
     }
 
     private fun extractProfileData() {
         Log.d(TAG, "Extrayendo datos del perfil...")
         
-        // Esperar más tiempo para que Facebook cargue completamente
         webView?.postDelayed({
             val js = """
                 (function() {
                     var result = { name: '', photo: '', debug: '' };
                     try {
-                        // Método 1: Buscar el nombre en el header de la página de perfil
-                        // En m.facebook.com/me, el nombre suele estar en un h1 o en un enlace específico
                         var nameSelectors = [
-                            'h1',
-                            'h2',
-                            '[data-sigil="profile-name"]',
-                            'header h2',
-                            'div[role="main"] h2',
-                            'a[href*="/me/"] span',
-                            'strong'
+                            'h1', 'h2', '[data-sigil="profile-name"]', 'header h2',
+                            'div[role="main"] h2', 'a[href*="/me/"] span', 'strong'
                         ];
                         
                         for (var i = 0; i < nameSelectors.length; i++) {
                             var elements = document.querySelectorAll(nameSelectors[i]);
                             for (var j = 0; j < elements.length; j++) {
                                 var text = elements[j].textContent.trim();
-                                // Filtrar textos que NO sean nombres
                                 if (text && text.length > 2 && text.length < 50 && 
-                                    !text.match(/^(Inicio|Home|Facebook|Menu|Menú|Buscar|Search|Watch|Videos|Marketplace|Grupos|Groups|Gaming|Notificaciones|Notifications|Messenger|Watch|Gaming|Menu|Más|More|Biografía|About|Acerca de|Amigos|Friends|Fotos|Photos|Publicaciones|Posts|Información|Info|ZulRi|Bot|Face)$/i) &&
+                                    !text.match(/^(Inicio|Home|Facebook|Menu|Menú|Buscar|Search|Watch|Videos|Marketplace|Grupos|Groups|Gaming|Notificaciones|Notifications|Messenger|Watch|Gaming|Menu|Más|More|Biografía|About|Acerca de|Amigos|Friends|Fotos|Photos|Publicaciones|Posts|Información|Info|ZulRi|Bot|Face|Perfil|Profile)$/i) &&
                                     !text.match(/^\d+$/)) {
                                     result.name = text;
-                                    result.debug += 'Nombre encontrado en: ' + nameSelectors[i] + '. ';
+                                    result.debug += 'Nombre en: ' + nameSelectors[i] + '. ';
                                     break;
                                 }
                             }
                             if (result.name) break;
                         }
                         
-                        // Método 2: Buscar en el título de la página (pero filtrar)
                         if (!result.name && document.title) {
                             var title = document.title.trim();
-                            // El título suele ser "Nombre del usuario - Facebook" o similar
                             var titleParts = title.split(' - ');
                             if (titleParts.length > 1) {
                                 var potentialName = titleParts[0].trim();
@@ -189,16 +194,10 @@ class MainActivity : AppCompatActivity() {
                             }
                         }
                         
-                        // Foto de perfil
                         var photoSelectors = [
-                            'img[alt*="profile" i]',
-                            'img[alt*="Perfil" i]',
-                            'img[alt*="foto de perfil" i]',
-                            '[data-sigil="profile-picture"] img',
-                            'header img',
-                            'a[href*="/me/"] img',
-                            'img[src*="scontent"][src*="p50x50"]',
-                            'img[src*="scontent"][src*="p100x100"]'
+                            'img[alt*="profile" i]', 'img[alt*="Perfil" i]', 'img[alt*="foto de perfil" i]',
+                            '[data-sigil="profile-picture"] img', 'header img', 'a[href*="/me/"] img',
+                            'img[src*="scontent"][src*="p50x50"]', 'img[src*="scontent"][src*="p100x100"]'
                         ];
                         
                         for (var i = 0; i < photoSelectors.length; i++) {
@@ -222,22 +221,19 @@ class MainActivity : AppCompatActivity() {
             """.trimIndent()
 
             webView?.evaluateJavascript(js, null)
-        }, 5000) // Esperar 5 segundos
+        }, 5000)
     }
 
     private fun extractGroupsData() {
         Log.d(TAG, "Extrayendo grupos...")
         
-        // Esperar más tiempo para que Facebook cargue los grupos dinámicamente
         webView?.postDelayed({
             val js = """
                 (function() {
                     var result = { groups: [], debug: '' };
                     try {
                         result.debug += 'URL: ' + window.location.href + '. ';
-                        result.debug += 'Title: ' + document.title + '. ';
                         
-                        // Método 1: Buscar enlaces directos a grupos
                         var allLinks = document.querySelectorAll('a[href*="/groups/"]');
                         result.debug += 'Links a grupos: ' + allLinks.length + '. ';
                         
@@ -247,11 +243,9 @@ class MainActivity : AppCompatActivity() {
                             var match = href.match(/\/groups\/(\d+)/);
                             if (match) {
                                 var id = match[1];
-                                // Buscar el texto del grupo
                                 var text = '';
                                 var el = allLinks[i];
                                 
-                                // Intentar obtener el texto del enlace o de elementos cercanos
                                 for (var depth = 0; depth < 5 && el; depth++) {
                                     text = (el.innerText || el.textContent || '').trim().split('\n')[0].trim();
                                     if (text && text.length > 2) break;
@@ -264,32 +258,7 @@ class MainActivity : AppCompatActivity() {
                                 }
                             }
                         }
-                        result.debug += 'Método 1: ' + result.groups.length + ' grupos. ';
-                        
-                        // Método 2: Buscar elementos con estructura de lista de grupos
-                        if (result.groups.length === 0) {
-                            var groupItems = document.querySelectorAll('[data-sigil*="group"], [class*="group"]');
-                            result.debug += 'Elementos de grupo: ' + groupItems.length + '. ';
-                            
-                            for (var i = 0; i < groupItems.length; i++) {
-                                var link = groupItems[i].querySelector('a[href*="/groups/"]');
-                                if (link) {
-                                    var href = link.getAttribute('href') || '';
-                                    var match = href.match(/\/groups\/(\d+)/);
-                                    if (match) {
-                                        var id = match[1];
-                                        var text = (groupItems[i].innerText || '').trim().split('\n')[0].trim();
-                                        if (text && text.length > 2 && text.length < 100 && !seen[id]) {
-                                            seen[id] = true;
-                                            result.groups.push({ id: id, name: text });
-                                        }
-                                    }
-                                }
-                            }
-                            result.debug += 'Método 2: ' + result.groups.length + ' grupos. ';
-                        }
-                        
-                        result.debug += 'TOTAL: ' + result.groups.length + ' grupos.';
+                        result.debug += 'Grupos: ' + result.groups.length + '. ';
                         
                     } catch(e) {
                         result.debug += 'Error: ' + e.message;
@@ -300,7 +269,7 @@ class MainActivity : AppCompatActivity() {
             """.trimIndent()
 
             webView?.evaluateJavascript(js, null)
-        }, 8000) // Esperar 8 segundos para que Facebook cargue dinámicamente
+        }, 8000)
     }
 
     private fun handlePublishingStep(url: String?) {
@@ -400,6 +369,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun finishPublishing() {
         isPublishing = false
+        webView?.visibility = View.VISIBLE
         webView?.evaluateJavascript(
             "window.appCallbacks && window.appCallbacks.onPublishComplete($publishSuccess, $publishFail);", null)
         Toast.makeText(this, "Completado: $publishSuccess éxitos, $publishFail fallos", Toast.LENGTH_LONG).show()
@@ -420,6 +390,8 @@ class MainActivity : AppCompatActivity() {
         isFacebookMode = false
         isExtractingProfile = false
         isExtractingGroups = false
+        loginHandled = false
+        webView?.visibility = View.VISIBLE
         webView?.loadUrl(APP_URL)
     }
 
@@ -439,6 +411,7 @@ class MainActivity : AppCompatActivity() {
         fun loginFacebook() {
             runOnUiThread { 
                 isFacebookMode = true
+                loginHandled = false
                 webView?.loadUrl(FB_LOGIN_URL) 
             }
         }
@@ -466,10 +439,8 @@ class MainActivity : AppCompatActivity() {
                 Log.d(TAG, "Perfil - Nombre: '$name', Debug: $debug")
                 isExtractingProfile = false
                 
-                // Guardar sesión inmediatamente
                 saveSession(name, photo)
 
-                // Volver a la app
                 webView?.loadUrl(APP_URL)
                 webView?.postDelayed({
                     webView?.evaluateJavascript(
@@ -481,9 +452,18 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun loadGroups() {
             runOnUiThread { 
-                Log.d(TAG, "Cargando grupos...")
+                Log.d(TAG, "Cargando grupos en segundo plano...")
                 isExtractingGroups = true
                 isFacebookMode = false
+                loginHandled = false
+                
+                webView?.visibility = View.GONE
+                
+                webView?.postDelayed({
+                    webView?.evaluateJavascript(
+                        "window.appCallbacks && window.appCallbacks.onGroupsLoading(true);", null)
+                }, 100)
+                
                 webView?.loadUrl(FB_GROUPS_URL) 
             }
         }
@@ -503,10 +483,9 @@ class MainActivity : AppCompatActivity() {
                         enriched.put(obj)
                     }
                     
-                    // Volver a la app primero
-                    webView?.loadUrl(APP_URL)
+                    webView?.visibility = View.VISIBLE
                     
-                    // Luego enviar los grupos
+                    webView?.loadUrl(APP_URL)
                     webView?.postDelayed({
                         webView?.evaluateJavascript(
                             "window.appCallbacks && window.appCallbacks.onGroupsLoaded(${enriched.toString()});", null)
@@ -514,6 +493,7 @@ class MainActivity : AppCompatActivity() {
                     
                     Toast.makeText(this@MainActivity, "${arr.length()} grupos encontrados", Toast.LENGTH_LONG).show()
                 } catch (e: Exception) {
+                    webView?.visibility = View.VISIBLE
                     webView?.loadUrl(APP_URL)
                     webView?.postDelayed({
                         webView?.evaluateJavascript("window.appCallbacks && window.appCallbacks.onGroupsLoaded([]);", null)
@@ -539,6 +519,7 @@ class MainActivity : AppCompatActivity() {
                     publishFail = 0
                     isPublishing = true
 
+                    webView?.visibility = View.VISIBLE
                     webView?.evaluateJavascript(
                         "window.appCallbacks && window.appCallbacks.onPublishStart(${publishQueue.length()});", null)
                     handlePublishingStep(webView?.url)
@@ -552,6 +533,7 @@ class MainActivity : AppCompatActivity() {
         fun cancelPublishing() {
             runOnUiThread {
                 isPublishing = false
+                webView?.visibility = View.VISIBLE
                 webView?.evaluateJavascript(
                     "window.appCallbacks && window.appCallbacks.onPublishComplete($publishSuccess, $publishFail);", null)
             }

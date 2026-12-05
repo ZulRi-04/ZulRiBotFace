@@ -34,14 +34,20 @@
     <div id="screen-main" class="screen">
         <div class="header">
             <div class="user-info">
-                <div class="avatar"><i class="fas fa-user"></i></div>
+                <div class="avatar" id="userAvatar"><i class="fas fa-user"></i></div>
                 <div>
                     <h2 id="userName">Usuario</h2>
                     <p class="status-online"><i class="fas fa-circle"></i> Conectado a Facebook</p>
                 </div>
             </div>
-            <button class="btn-icon" onclick="logout()"><i class="fas fa-sign-out-alt"></i></button>
+            <button class="btn-icon" onclick="logout()" title="Cerrar sesión">
+                <i class="fas fa-sign-out-alt"></i>
+            </button>
         </div>
+
+        <button class="btn-floating" onclick="backToApp()" title="Volver a la app">
+            <i class="fas fa-home"></i>
+        </button>
 
         <div class="menu-grid">
             <div class="menu-card" onclick="showScreen('screen-publish')">
@@ -101,8 +107,7 @@
         </div>
         <div class="content">
             <button class="btn-primary" onclick="loadGroups()"><i class="fas fa-sync-alt"></i> Cargar grupos de Facebook</button>
-            <p class="hint"><i class="fas fa-info-circle"></i> Se abrirá Facebook para leer tus grupos. Vuelve a la app con el botón "Volver".</p>
-            <button class="btn-secondary" onclick="backToApp()" style="margin-top:10px;"><i class="fas fa-arrow-left"></i> Volver a la app</button>
+            <p class="hint"><i class="fas fa-info-circle"></i> Los grupos se cargarán en segundo plano. Espera unos segundos.</p>
             <div id="groupsList" class="groups-list"></div>
             <div class="input-group" style="margin-top:20px;">
                 <label>Crear nueva lista</label>

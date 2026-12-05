@@ -20,7 +20,20 @@ window.appCallbacks = {
             showMainScreen();
         }
     },
+    onGroupsLoading: (loading) => {
+        if (loading) {
+            const overlay = document.createElement('div');
+            overlay.id = 'groupsLoadingOverlay';
+            overlay.className = 'loading-overlay';
+            overlay.innerHTML = '<i class="fas fa-circle-notch fa-spin"></i><p>Cargando tus grupos...</p><p style="font-size: 12px; color: var(--text-secondary); margin-top: 10px;">Esto puede tardar 10-15 segundos</p>';
+            document.body.appendChild(overlay);
+        } else {
+            const overlay = document.getElementById('groupsLoadingOverlay');
+            if (overlay) overlay.remove();
+        }
+    },
     onGroupsLoaded: (groups) => {
+        window.appCallbacks.onGroupsLoading(false);
         AppState.groups = groups || [];
         saveToStorage();
         renderGroups();
@@ -46,9 +59,7 @@ window.appCallbacks = {
     },
     onPublishComplete: (s, f) => {
         document.getElementById('progressText').textContent = `✅ Completado: ${s} éxitos, ${f} fallos`;
-        AppState.history.unshift({
-            groupName: `${s} grupos`, success: f === 0, timestamp: Date.now()
-        });
+        AppState.history.unshift({ groupName: `${s} grupos`, success: f === 0, timestamp: Date.now() });
         saveToStorage();
         setTimeout(() => document.getElementById('progressModal').classList.remove('active'), 3000);
     },
@@ -77,7 +88,7 @@ function backToApp() { if (window.AndroidInterface) window.AndroidInterface.back
 
 function showMainScreen() {
     document.getElementById('userName').textContent = AppState.userName;
-    const avatar = document.querySelector('.avatar');
+    const avatar = document.getElementById('userAvatar');
     if (AppState.userPhoto && avatar) {
         avatar.innerHTML = `<img src="${AppState.userPhoto}" style="width:100%;height:100%;border-radius:50%;object-fit:cover;">`;
     }
@@ -96,7 +107,7 @@ function logout() {
 
 function loadGroups() {
     if (window.AndroidInterface) {
-        alert('Se abrirá Facebook para leer tus grupos. Espera 5-10 segundos y vuelve a la app con el botón "Volver".');
+        window.appCallbacks.onGroupsLoading(true);
         window.AndroidInterface.loadGroups();
     }
 }
