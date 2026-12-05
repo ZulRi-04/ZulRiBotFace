@@ -40,6 +40,7 @@ class MainActivity : AppCompatActivity() {
     private var scrollAttempts = 0
     private var lastGroupCount = 0
     private var maxScrollAttempts = 50
+    private var loginRedirectPending = false
 
     private val TAG = "ZulRiBotFace"
     private val PREFS_NAME = "ZulRiBotFacePrefs"
@@ -109,21 +110,34 @@ class MainActivity : AppCompatActivity() {
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
                 Log.d(TAG, "=== Página: $url ===")
+                Log.d(TAG, "Estados: FB=$isFacebookMode LoginHandled=$loginHandled Perfil=$isExtractingProfile Scroll=$isScrollingGroups Grupos=$isExtractingGroups Pub=$isPublishing RedirectPending=$loginRedirectPending")
 
                 if (url == null) return
 
-                if (isFacebookMode && !loginHandled && url.contains("facebook.com")) {
-                    handleFacebookLogin(url)
+                // 1. MODO LOGIN: detectar cuando termina el login
+                if (isFacebookMode && !loginHandled && !loginRedirectPending && url.contains("facebook.com")) {
+                    if (url.contains("login") || url.contains("checkpoint") || url.contains("save-device")) return
+                    if (hasFacebookSession()) {
+                        Log.d(TAG, "✓ Login confirmado - preparando redirección")
+                        loginRedirectPending = true
+                        // Esperar 2 segundos y volver a la app
+                        webView?.postDelayed({
+                            doLoginRedirect()
+                        }, 2000)
+                    }
                 }
 
+                // 2. Extracción de perfil (después de volver a la app)
                 if (isExtractingProfile && (url.contains("facebook.com/me") || url.contains("facebook.com/profile"))) {
                     extractProfileData()
                 }
 
+                // 3. Scroll automático de grupos
                 if (isScrollingGroups && url.contains("facebook.com")) {
                     startAutoScroll()
                 }
 
+                // 4. Modo publicación
                 if (isPublishing) handlePublishingStep(url)
             }
         }
@@ -147,6 +161,22 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun doLoginRedirect() {
+        Log.d(TAG, "Ejecutando redirección post-login")
+        loginRedirectPending = false
+        loginHandled = true
+        isFacebookMode = false
+        
+        // Volver a la app PRIMERO
+        webView?.loadUrl(APP_URL)
+        
+        // Luego, en background, extraer el perfil
+        webView?.postDelayed({
+            isExtractingProfile = true
+            webView?.loadUrl(getProfileUrl())
+        }, 2000)
+    }
+
     private fun getLoginUrl(): String = if (useDesktopFacebook) FB_LOGIN_DESKTOP else FB_LOGIN_MOBILE
     private fun getProfileUrl(): String = if (useDesktopFacebook) FB_PROFILE_DESKTOP else FB_PROFILE_MOBILE
     private fun getGroupsUrl(): String = if (useDesktopFacebook) FB_GROUPS_DESKTOP else FB_GROUPS_MOBILE
@@ -156,18 +186,6 @@ class MainActivity : AppCompatActivity() {
         val desktopCookies = CookieManager.getInstance().getCookie("https://www.facebook.com") ?: ""
         val allCookies = mobileCookies + ";" + desktopCookies
         return allCookies.contains("c_user=") && allCookies.contains("xs=")
-    }
-
-    private fun handleFacebookLogin(url: String) {
-        if (url.contains("login") || url.contains("checkpoint") || url.contains("save-device")) return
-        if (!hasFacebookSession()) return
-
-        Log.d(TAG, "✓ Login confirmado")
-        loginHandled = true
-        isFacebookMode = false
-        isExtractingProfile = true
-        
-        webView?.loadUrl(getProfileUrl())
     }
 
     private fun extractProfileData() {
@@ -215,205 +233,7 @@ class MainActivity : AppCompatActivity() {
                             'Profesional', 'Professional', 'Negocio', 'Business', 'Creator',
                             'Herramientas', 'Tools', 'Estadísticas', 'Stats', 'Insights',
                             'Análisis', 'Analytics', 'Rendimiento', 'Performance', 'Alcance', 'Reach',
-                            'Seguidores', 'Followers', 'Seguidos', 'Following', 'Contactos', 'Contacts',
-                            'Conocidos', 'Acquaintances', 'Familia', 'Family', 'Trabajo', 'Work',
-                            'Educación', 'Education', 'Lugar', 'Place', 'Ciudad', 'City',
-                            'País', 'Country', 'Dirección', 'Address', 'Teléfono', 'Phone',
-                            'Email', 'Correo', 'Sitio web', 'Website', 'Bio', 'Biografía',
-                            'Intereses', 'Interests', 'Hobbies', 'Deportes', 'Sports',
-                            'Música', 'Music', 'Películas', 'Movies', 'Libros', 'Books',
-                            'Comida', 'Food', 'Viajes', 'Travel', 'Moda', 'Fashion',
-                            'Tecnología', 'Technology', 'Ciencia', 'Science', 'Arte', 'Art',
-                            'Cultura', 'Culture', 'Política', 'Politics', 'Religión', 'Religion',
-                            'Salud', 'Health', 'Fitness', 'Belleza', 'Beauty', 'Cocina', 'Cooking',
-                            'Mascotas', 'Pets', 'Naturaleza', 'Nature', 'Fotografía', 'Photography',
-                            'Diseño', 'Design', 'Arquitectura', 'Architecture', 'Historia', 'History',
-                            'Filosofía', 'Philosophy', 'Psicología', 'Psychology', 'Economía', 'Economy',
-                            'Finanzas', 'Finance', 'Marketing', 'Ventas', 'Sales', 'Recursos humanos', 'HR',
-                            'Desarrollo', 'Development', 'Programación', 'Programming', 'Software',
-                            'Hardware', 'Internet', 'Redes', 'Networks', 'Datos', 'Data',
-                            'Inteligencia artificial', 'AI', 'Machine learning', 'Blockchain',
-                            'Cripto', 'Crypto', 'NFT', 'Metaverso', 'Metaverse', 'VR', 'AR',
-                            'Juegos', 'Games', 'Gaming', 'Deportes electrónicos', 'Esports',
-                            'Fútbol', 'Soccer', 'Baloncesto', 'Basketball', 'Béisbol', 'Baseball',
-                            'Tenis', 'Tennis', 'Golf', 'Boxeo', 'Boxing', 'MMA', 'Carreras', 'Racing',
-                            'Olimpicos', 'Olympics', 'Mundial', 'World cup', 'Champions', 'League',
-                            'Premier', 'La Liga', 'NBA', 'NFL', 'MLB', 'NHL', 'Formula 1', 'F1',
-                            'MotoGP', 'UFC', 'WWE', 'Boxeo', 'Lucha', 'Wrestling',
-                            'Entretenimiento', 'Entertainment', 'Cine', 'Cinema', 'TV', 'Series',
-                            'Documentales', 'Documentaries', 'Animación', 'Animation', 'Cómics', 'Comics',
-                            'Manga', 'Anime', 'K-pop', 'Pop', 'Rock', 'Hip hop', 'Rap', 'Jazz',
-                            'Clásica', 'Classical', 'Electrónica', 'Electronic', 'Dance', 'EDM',
-                            'Reggaeton', 'Salsa', 'Bachata', 'Merengue', 'Cumbia', 'Tango', 'Flamenco',
-                            'Folk', 'Country', 'Blues', 'Soul', 'R&B', 'Funk', 'Disco', 'House',
-                            'Techno', 'Trance', 'Dubstep', 'Drum and bass', 'Ambient', 'Indie',
-                            'Alternativo', 'Alternative', 'Punk', 'Metal', 'Hard rock', 'Grunge',
-                            'Ska', 'Reggae', 'Dub', 'World music', 'Latina', 'Latin', 'Tropical',
-                            'Urbana', 'Urban', 'Rap en español', 'Trap', 'Drill', 'Lo-fi', 'Chill',
-                            'Relax', 'Meditación', 'Meditation', 'Yoga', 'Mindfulness', 'Bienestar', 'Wellness',
-                            'Nutrición', 'Nutrition', 'Dieta', 'Diet', 'Vegano', 'Vegan', 'Vegetariano', 'Vegetarian',
-                            'Orgánico', 'Organic', 'Sostenible', 'Sustainable', 'Ecología', 'Ecology',
-                            'Medio ambiente', 'Environment', 'Cambio climático', 'Climate change',
-                            'Energía', 'Energy', 'Solar', 'Eólica', 'Wind', 'Hidroeléctrica', 'Hydro',
-                            'Nuclear', 'Fósil', 'Fossil', 'Renovable', 'Renewable', 'Verde', 'Green',
-                            'Reciclaje', 'Recycling', 'Residuos', 'Waste', 'Contaminación', 'Pollution',
-                            'Biodiversidad', 'Biodiversity', 'Conservación', 'Conservation',
-                            'Vida silvestre', 'Wildlife', 'Océanos', 'Oceans', 'Ríos', 'Rivers',
-                            'Montañas', 'Mountains', 'Bosques', 'Forests', 'Desiertos', 'Deserts',
-                            'Ártico', 'Arctic', 'Antártico', 'Antarctic', 'Selva', 'Jungle',
-                            'Sabana', 'Savanna', 'Tundra', 'Pradera', 'Prairie', 'Humedales', 'Wetlands',
-                            'Coral', 'Arrecife', 'Reef', 'Manglar', 'Mangrove', 'Acuífero', 'Aquifer',
-                            'Glaciar', 'Glacier', 'Volcán', 'Volcano', 'Terremoto', 'Earthquake',
-                            'Tsunami', 'Huracán', 'Hurricane', 'Tornado', 'Inundación', 'Flood',
-                            'Sequía', 'Drought', 'Incendio', 'Fire', 'Nieve', 'Snow', 'Granizo', 'Hail',
-                            'Tormenta', 'Storm', 'Relámpago', 'Lightning', 'Trueno', 'Thunder',
-                            'Arcoíris', 'Rainbow', 'Aurora', 'Eclipse', 'Cometa', 'Comet',
-                            'Asteroide', 'Asteroid', 'Meteoro', 'Meteor', 'Satélite', 'Satellite',
-                            'Estación espacial', 'Space station', 'Cohete', 'Rocket', 'Transbordador', 'Shuttle',
-                            'NASA', 'SpaceX', 'ESA', 'Roscosmos', 'CNSA', 'ISRO', 'JAXA',
-                            'Astronauta', 'Astronaut', 'Cosmonauta', 'Cosmonaut', 'Taikonauta', 'Taikonaut',
-                            'Luna', 'Moon', 'Marte', 'Mars', 'Júpiter', 'Jupiter', 'Saturno', 'Saturn',
-                            'Venus', 'Mercurio', 'Mercury', 'Neptuno', 'Neptune', 'Urano', 'Uranus',
-                            'Plutón', 'Pluto', 'Sol', 'Sun', 'Estrella', 'Star', 'Galaxia', 'Galaxy',
-                            'Vía Láctea', 'Milky Way', 'Andrómeda', 'Andromeda', 'Nebulosa', 'Nebula',
-                            'Agujero negro', 'Black hole', 'Supernova', 'Pulsar', 'Quasar',
-                            'Materia oscura', 'Dark matter', 'Energía oscura', 'Dark energy',
-                            'Big Bang', 'Universo', 'Universe', 'Cosmos', 'Espacio', 'Space',
-                            'Tiempo', 'Time', 'Dimensión', 'Dimension', 'Realidad', 'Reality',
-                            'Conciencia', 'Consciousness', 'Mente', 'Mind', 'Alma', 'Soul',
-                            'Espíritu', 'Spirit', 'Dios', 'God', 'Ángel', 'Angel', 'Demonio', 'Demon',
-                            'Paraíso', 'Paradise', 'Infierno', 'Hell', 'Purgatorio', 'Purgatory',
-                            'Resurrección', 'Resurrection', 'Reencarnación', 'Reincarnation',
-                            'Karma', 'Dharma', 'Nirvana', 'Samsara', 'Moksha', 'Iluminación', 'Enlightenment',
-                            'Buda', 'Buddha', 'Cristo', 'Christ', 'Mahoma', 'Muhammad', 'Moisés', 'Moses',
-                            'Abraham', 'David', 'Salomón', 'Solomon', 'Jesús', 'Jesus', 'María', 'Mary',
-                            'José', 'Joseph', 'Pedro', 'Peter', 'Pablo', 'Paul', 'Juan', 'John',
-                            'Santiago', 'James', 'Andrés', 'Andrew', 'Felipe', 'Philip', 'Bartolomé', 'Bartholomew',
-                            'Tomás', 'Thomas', 'Mateo', 'Matthew', 'Simón', 'Simon', 'Tadeo', 'Thaddeus',
-                            'Judas', 'Judas', 'Lucas', 'Luke', 'Marcos', 'Mark', 'Mateo', 'Matthew',
-                            'Hechos', 'Acts', 'Romanos', 'Romans', 'Corintios', 'Corinthians',
-                            'Gálatas', 'Galatians', 'Efesios', 'Ephesians', 'Filipenses', 'Philippians',
-                            'Colosenses', 'Colossians', 'Tesalonicenses', 'Thessalonians', 'Timoteo', 'Timothy',
-                            'Tito', 'Titus', 'Filemón', 'Philemon', 'Hebreos', 'Hebrews', 'Santiago', 'James',
-                            'Pedro', 'Peter', 'Juan', 'John', 'Judas', 'Jude', 'Apocalipsis', 'Revelation',
-                            'Génesis', 'Genesis', 'Éxodo', 'Exodus', 'Levítico', 'Leviticus', 'Números', 'Numbers',
-                            'Deuteronomio', 'Deuteronomy', 'Josué', 'Joshua', 'Jueces', 'Judges', 'Rut', 'Ruth',
-                            'Samuel', 'Samuel', 'Reyes', 'Kings', 'Crónicas', 'Chronicles', 'Esdras', 'Ezra',
-                            'Nehemías', 'Nehemiah', 'Ester', 'Esther', 'Job', 'Salmos', 'Psalms',
-                            'Proverbios', 'Proverbs', 'Eclesiastés', 'Ecclesiastes', 'Cantares', 'Song of Songs',
-                            'Isaías', 'Isaiah', 'Jeremías', 'Jeremiah', 'Lamentaciones', 'Lamentations',
-                            'Ezequiel', 'Ezekiel', 'Daniel', 'Oseas', 'Hosea', 'Joel', 'Amós', 'Amos',
-                            'Abdías', 'Obadiah', 'Jonás', 'Jonah', 'Miqueas', 'Micah', 'Nahúm', 'Nahum',
-                            'Habacuc', 'Habakkuk', 'Sofonías', 'Zephaniah', 'Hageo', 'Haggai', 'Zacarías', 'Zechariah',
-                            'Malaquías', 'Malachi', 'Torá', 'Torah', 'Talmud', 'Corán', 'Quran',
-                            'Biblia', 'Bible', 'Evangelio', 'Gospel', 'Testamento', 'Testament',
-                            'Antiguo', 'Old', 'Nuevo', 'New', 'Sagrado', 'Sacred', 'Santo', 'Holy',
-                            'Santísimo', 'Most Holy', 'Beatísimo', 'Most Blessed', 'Venerable',
-                            'Siervo de Dios', 'Servant of God', 'Beato', 'Blessed', 'Santa', 'Saint',
-                            'San', 'Saint', 'Santo', 'Saint', 'Sancta', 'Sanctus', 'Beata', 'Blessed',
-                            'Mártir', 'Martyr', 'Confesor', 'Confessor', 'Virgen', 'Virgin', 'Doctor', 'Doctor',
-                            'Papa', 'Pope', 'Cardenal', 'Cardinal', 'Obispo', 'Bishop', 'Arzobispo', 'Archbishop',
-                            'Patriarca', 'Patriarch', 'Metropolitano', 'Metropolitan', 'Primado', 'Primate',
-                            'Nuncio', 'Nuncio', 'Legado', 'Legate', 'Delegado', 'Delegate', 'Vicario', 'Vicar',
-                            'Prefecto', 'Prefect', 'Administrador', 'Administrator', 'Gobernador', 'Governor',
-                            'Presidente', 'President', 'Vicepresidente', 'Vice President', 'Primer Ministro', 'Prime Minister',
-                            'Ministro', 'Minister', 'Secretario', 'Secretary', 'Director', 'Director',
-                            'Gerente', 'Manager', 'Jefe', 'Chief', 'Líder', 'Leader', 'Caudillo', 'Caudillo',
-                            'Dictador', 'Dictator', 'Tirano', 'Tyrant', 'Rey', 'King', 'Reina', 'Queen',
-                            'Príncipe', 'Prince', 'Princesa', 'Princess', 'Duque', 'Duke', 'Duquesa', 'Duchess',
-                            'Marqués', 'Marquis', 'Marquesa', 'Marchioness', 'Conde', 'Count', 'Condesa', 'Countess',
-                            'Vizconde', 'Viscount', 'Vizcondesa', 'Viscountess', 'Barón', 'Baron', 'Baronesa', 'Baroness',
-                            'Señor', 'Lord', 'Señora', 'Lady', 'Don', 'Doña', 'Don', 'Doña',
-                            'Caballero', 'Knight', 'Dama', 'Dame', 'Escudero', 'Squire', 'Paje', 'Page',
-                            'Noble', 'Noble', 'Aristócrata', 'Aristocrat', 'Patricio', 'Patrician',
-                            'Plebeyo', 'Plebeian', 'Siervo', 'Serf', 'Vasallo', 'Vassal', 'Feudo', 'Fief',
-                            'Castillo', 'Castle', 'Palacio', 'Palace', 'Mansión', 'Mansion', 'Villa', 'Villa',
-                            'Casa', 'House', 'Hogar', 'Home', 'Habitación', 'Room', 'Dormitorio', 'Bedroom',
-                            'Cocina', 'Kitchen', 'Baño', 'Bathroom', 'Sala', 'Living room', 'Comedor', 'Dining room',
-                            'Estudio', 'Study', 'Oficina', 'Office', 'Taller', 'Workshop', 'Garaje', 'Garage',
-                            'Jardín', 'Garden', 'Patio', 'Patio', 'Balcón', 'Balcony', 'Terraza', 'Terrace',
-                            'Azotea', 'Rooftop', 'Sótano', 'Basement', 'Ático', 'Attic', 'Desván', 'Loft',
-                            'Almacén', 'Warehouse', 'Depósito', 'Depot', 'Bodega', 'Winery', 'Granero', 'Barn',
-                            'Establo', 'Stable', 'Corral', 'Corral', 'Gallinero', 'Henhouse', 'Pocilga', 'Pigsty',
-                            'Caballeriza', 'Stable', 'Perrera', 'Kennel', 'Gatería', 'Cattery', 'Acuario', 'Aquarium',
-                            'Terrario', 'Terrarium', 'Vivero', 'Nursery', 'Invernadero', 'Greenhouse',
-                            'Huerto', 'Orchard', 'Jardín botánico', 'Botanical garden', 'Parque', 'Park',
-                            'Plaza', 'Plaza', 'Avenida', 'Avenue', 'Calle', 'Street', 'Camino', 'Path',
-                            'Sendero', 'Trail', 'Carretera', 'Highway', 'Autopista', 'Freeway', 'Autovía', 'Motorway',
-                            'Ponte', 'Bridge', 'Túnel', 'Tunnel', 'Viaducto', 'Viaduct', 'Acueducto', 'Aqueduct',
-                            'Presa', 'Dam', 'Embalse', 'Reservoir', 'Lago', 'Lake', 'Laguna', 'Lagoon',
-                            'Estanque', 'Pond', 'Charca', 'Pool', 'Piscina', 'Swimming pool', 'Fuente', 'Fountain',
-                            'Cascada', 'Waterfall', 'Rapid', 'Rápidos', 'Rapids', 'Corriente', 'Current',
-                            'Marea', 'Tide', 'Ola', 'Wave', 'Resaca', 'Rip current', 'Tsunami', 'Tsunami',
-                            'Mar', 'Sea', 'Océano', 'Ocean', 'Atlántico', 'Atlantic', 'Pacífico', 'Pacific',
-                            'Índico', 'Indian', 'Ártico', 'Arctic', 'Antártico', 'Antarctic', 'Mediterráneo', 'Mediterranean',
-                            'Caribe', 'Caribbean', 'Báltico', 'Baltic', 'Negro', 'Black', 'Caspio', 'Caspian',
-                            'Rojo', 'Red', 'Adriático', 'Adriatic', 'Egeo', 'Aegean', 'Jónico', 'Ionian',
-                            'Tirreno', 'Tyrrhenian', 'Ligur', 'Ligurian', 'Baleares', 'Balearic', 'Alborán', 'Alboran',
-                            'Cantábrico', 'Cantabrian', 'Norte', 'North', 'Irlanda', 'Irish', 'Celta', 'Celtic',
-                            'Noruego', 'Norwegian', 'Barents', 'Barents', 'Kara', 'Kara', 'Laptev', 'Laptev',
-                            'Siberiano', 'Siberian', 'Chukchi', 'Chukchi', 'Beaufort', 'Beaufort', 'Bering', 'Bering',
-                            'Okhotsk', 'Okhotsk', 'Japón', 'Japan', 'Filipinas', 'Philippines', 'Coral', 'Coral',
-                            'Tasmania', 'Tasman', 'Arafura', 'Arafura', 'Timor', 'Timor', 'Banda', 'Banda',
-                            'Java', 'Java', 'Andamán', 'Andaman', 'Benala', 'Bengal', 'Omán', 'Oman',
-                            'Arábigo', 'Arabian', 'Persa', 'Persian', 'Golfo', 'Gulf', 'México', 'Mexico',
-                            'California', 'California', 'Alaska', 'Alaska', 'Hudson', 'Hudson', 'Baffin', 'Baffin',
-                            'Groenlandia', 'Greenland', 'Labrador', 'Labrador', 'San Lorenzo', 'St. Lawrence',
-                            'Fundy', 'Fundy', 'Chesapeake', 'Chesapeake', 'Delaware', 'Delaware', 'Long Island', 'Long Island',
-                            'Narragansett', 'Narragansett', 'Buzzards', 'Buzzards', 'Cape Cod', 'Cape Cod',
-                            'Massachusetts', 'Massachusetts', 'Rhode Island', 'Rhode Island', 'Connecticut', 'Connecticut',
-                            'Nueva York', 'New York', 'Nueva Jersey', 'New Jersey', 'Pensilvania', 'Pennsylvania',
-                            'Maryland', 'Maryland', 'Virginia', 'Virginia', 'Carolina', 'Carolina', 'Georgia', 'Georgia',
-                            'Florida', 'Florida', 'Alabama', 'Alabama', 'Mississippi', 'Mississippi', 'Luisiana', 'Louisiana',
-                            'Texas', 'Texas', 'México', 'Mexico', 'Guatemala', 'Guatemala', 'Belice', 'Belize',
-                            'Honduras', 'Honduras', 'Nicaragua', 'Nicaragua', 'Costa Rica', 'Costa Rica', 'Panamá', 'Panama',
-                            'Colombia', 'Colombia', 'Venezuela', 'Venezuela', 'Guyana', 'Guyana', 'Surinam', 'Suriname',
-                            'Guayana Francesa', 'French Guiana', 'Brasil', 'Brazil', 'Uruguay', 'Uruguay', 'Argentina', 'Argentina',
-                            'Chile', 'Chile', 'Perú', 'Peru', 'Bolivia', 'Bolivia', 'Paraguay', 'Paraguay', 'Ecuador', 'Ecuador',
-                            'España', 'Spain', 'Portugal', 'Portugal', 'Francia', 'France', 'Italia', 'Italy',
-                            'Alemania', 'Germany', 'Reino Unido', 'United Kingdom', 'Irlanda', 'Ireland', 'Países Bajos', 'Netherlands',
-                            'Bélgica', 'Belgium', 'Luxemburgo', 'Luxembourg', 'Suiza', 'Switzerland', 'Austria', 'Austria',
-                            'Liechtenstein', 'Liechtenstein', 'Dinamarca', 'Denmark', 'Noruega', 'Norway', 'Suecia', 'Sweden',
-                            'Finlandia', 'Finland', 'Islandia', 'Iceland', 'Estonia', 'Estonia', 'Letonia', 'Latvia',
-                            'Lituania', 'Lithuania', 'Polonia', 'Poland', 'República Checa', 'Czech Republic', 'Eslovaquia', 'Slovakia',
-                            'Hungría', 'Hungary', 'Rumania', 'Romania', 'Bulgaria', 'Bulgaria', 'Serbia', 'Serbia',
-                            'Croacia', 'Croatia', 'Eslovenia', 'Slovenia', 'Bosnia', 'Bosnia', 'Montenegro', 'Montenegro',
-                            'Macedonia', 'Macedonia', 'Albania', 'Albania', 'Grecia', 'Greece', 'Turquía', 'Turkey',
-                            'Chipre', 'Cyprus', 'Malta', 'Malta', 'Rusia', 'Russia', 'Ucrania', 'Ukraine',
-                            'Bielorrusia', 'Belarus', 'Moldavia', 'Moldova', 'Georgia', 'Georgia', 'Armenia', 'Armenia',
-                            'Azerbaiyán', 'Azerbaijan', 'Kazajistán', 'Kazakhstan', 'Uzbekistán', 'Uzbekistan',
-                            'Turkmenistán', 'Turkmenistan', 'Kirguistán', 'Kyrgyzstan', 'Tayikistán', 'Tajikistan',
-                            'Mongolia', 'Mongolia', 'China', 'China', 'Japón', 'Japan', 'Corea', 'Korea',
-                            'Corea del Norte', 'North Korea', 'Corea del Sur', 'South Korea', 'Taiwán', 'Taiwan',
-                            'Hong Kong', 'Hong Kong', 'Macao', 'Macau', 'Singapur', 'Singapore', 'Malasia', 'Malaysia',
-                            'Indonesia', 'Indonesia', 'Filipinas', 'Philippines', 'Vietnam', 'Vietnam', 'Laos', 'Laos',
-                            'Camboya', 'Cambodia', 'Tailandia', 'Thailand', 'Birmania', 'Myanmar', 'Bangladés', 'Bangladesh',
-                            'India', 'India', 'Pakistán', 'Pakistan', 'Afganistán', 'Afghanistan', 'Irán', 'Iran',
-                            'Irak', 'Iraq', 'Siria', 'Syria', 'Líbano', 'Lebanon', 'Jordania', 'Jordan',
-                            'Israel', 'Israel', 'Palestina', 'Palestine', 'Egipto', 'Egypt', 'Libia', 'Libya',
-                            'Túnez', 'Tunisia', 'Argelia', 'Algeria', 'Marruecos', 'Morocco', 'Sahara', 'Sahara',
-                            'Mauritania', 'Mauritania', 'Senegal', 'Senegal', 'Gambia', 'Gambia', 'Guinea', 'Guinea',
-                            'Guinea-Bisáu', 'Guinea-Bissau', 'Cabo Verde', 'Cape Verde', 'Sierra Leona', 'Sierra Leone',
-                            'Liberia', 'Liberia', 'Costa de Marfil', 'Ivory Coast', 'Ghana', 'Ghana', 'Togo', 'Togo',
-                            'Benín', 'Benin', 'Níger', 'Niger', 'Nigeria', 'Nigeria', 'Camerún', 'Cameroon',
-                            'Chad', 'Chad', 'República Centroafricana', 'Central African Republic', 'Sudán', 'Sudan',
-                            'Sudán del Sur', 'South Sudan', 'Etiopía', 'Ethiopia', 'Eritrea', 'Eritrea', 'Yibuti', 'Djibouti',
-                            'Somalia', 'Somalia', 'Kenia', 'Kenya', 'Uganda', 'Uganda', 'Tanzania', 'Tanzania',
-                            'Ruanda', 'Rwanda', 'Burundi', 'Burundi', 'Mozambique', 'Mozambique', 'Madagascar', 'Madagascar',
-                            'Malaui', 'Malawi', 'Zambia', 'Zambia', 'Zimbabue', 'Zimbabwe', 'Botsuana', 'Botswana',
-                            'Namibia', 'Namibia', 'Sudáfrica', 'South Africa', 'Lesoto', 'Lesotho', 'Suazilandia', 'Swaziland',
-                            'Australia', 'Australia', 'Nueva Zelanda', 'New Zealand', 'Papúa Nueva Guinea', 'Papua New Guinea',
-                            'Fiyi', 'Fiji', 'Vanuatu', 'Vanuatu', 'Islas Salomón', 'Solomon Islands', 'Samoa', 'Samoa',
-                            'Tonga', 'Tonga', 'Kiribati', 'Kiribati', 'Tuvalu', 'Tuvalu', 'Nauru', 'Nauru',
-                            'Palau', 'Palau', 'Micronesia', 'Micronesia', 'Islas Marshall', 'Marshall Islands',
-                            'Estados Unidos', 'United States', 'Canadá', 'Canada', 'México', 'Mexico',
-                            'Cuba', 'Cuba', 'Jamaica', 'Jamaica', 'Haití', 'Haiti', 'República Dominicana', 'Dominican Republic',
-                            'Puerto Rico', 'Puerto Rico', 'Trinidad y Tobago', 'Trinidad and Tobago', 'Barbados', 'Barbados',
-                            'San Vicente', 'Saint Vincent', 'Granada', 'Grenada', 'Santa Lucía', 'Saint Lucia',
-                            'Dominica', 'Dominica', 'Antigua', 'Antigua', 'San Cristóbal', 'Saint Kitts', 'Nevis', 'Nevis',
-                            'Bahamas', 'Bahamas', 'Bermudas', 'Bermuda', 'Groenlandia', 'Greenland', 'San Pedro', 'Saint Pierre',
-                            'Miquelón', 'Miquelon', 'Islas Malvinas', 'Falkland Islands', 'Georgia del Sur', 'South Georgia',
-                            'Antártida', 'Antarctica', 'Ártico', 'Arctic', 'Polo Norte', 'North Pole', 'Polo Sur', 'South Pole'
+                            'Seguidores', 'Followers', 'Seguidos', 'Following', 'Contactos', 'Contacts'
                         ];
                         
                         function isValidName(text) {
@@ -524,11 +344,9 @@ class MainActivity : AppCompatActivity() {
         isScrollingGroups = true
         isExtractingGroups = false
         
-        // Mostrar loading con contador
         webView?.evaluateJavascript(
             "window.appCallbacks && window.appCallbacks.onGroupsLoading(true, 0);", null)
         
-        // Empezar el ciclo de scroll
         doScrollStep()
     }
 
@@ -537,10 +355,7 @@ class MainActivity : AppCompatActivity() {
         
         val js = """
             (function() {
-                // Hacer scroll hacia abajo
                 window.scrollTo(0, document.body.scrollHeight);
-                
-                // Contar grupos visibles
                 var links = document.querySelectorAll('a[href*="/groups/"]');
                 var seen = {};
                 var count = 0;
@@ -558,28 +373,25 @@ class MainActivity : AppCompatActivity() {
         
         webView?.evaluateJavascript(js) { result ->
             val currentCount = result?.replace("\"", "")?.toIntOrNull() ?: 0
-            Log.d(TAG, "Scroll #$scrollAttempts - Grupos encontrados: $currentCount")
+            Log.d(TAG, "Scroll #$scrollAttempts - Grupos: $currentCount")
             
-            // Actualizar contador en la UI
             webView?.evaluateJavascript(
                 "window.appCallbacks && window.appCallbacks.onGroupsLoading(true, $currentCount);", null)
             
             scrollAttempts++
             
-            // Si no cambió la cantidad en los últimos 3 intentos, terminamos
             if (currentCount == lastGroupCount && scrollAttempts > 3) {
-                Log.d(TAG, "No hay más grupos por cargar. Total: $currentCount")
+                Log.d(TAG, "No hay más grupos. Total: $currentCount")
                 isScrollingGroups = false
                 isExtractingGroups = true
                 extractAllGroups()
             } else if (scrollAttempts >= maxScrollAttempts) {
-                Log.d(TAG, "Máximo de scrolls alcanzado. Total: $currentCount")
+                Log.d(TAG, "Máximo scrolls. Total: $currentCount")
                 isScrollingGroups = false
                 isExtractingGroups = true
                 extractAllGroups()
             } else {
                 lastGroupCount = currentCount
-                // Esperar 1.5 segundos antes del siguiente scroll
                 webView?.postDelayed({ doScrollStep() }, 1500)
             }
         }
@@ -760,6 +572,7 @@ class MainActivity : AppCompatActivity() {
         isScrollingGroups = false
         isExtractingGroups = false
         loginHandled = false
+        loginRedirectPending = false
         webView?.visibility = View.VISIBLE
         webView?.loadUrl(APP_URL)
     }
@@ -781,6 +594,7 @@ class MainActivity : AppCompatActivity() {
             runOnUiThread { 
                 isFacebookMode = true
                 loginHandled = false
+                loginRedirectPending = false
                 webView?.loadUrl(getLoginUrl()) 
             }
         }
@@ -844,6 +658,7 @@ class MainActivity : AppCompatActivity() {
                 isExtractingGroups = false
                 isFacebookMode = false
                 loginHandled = false
+                loginRedirectPending = false
                 
                 webView?.visibility = View.GONE
                 

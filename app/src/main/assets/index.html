@@ -8,6 +8,8 @@
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
 </head>
 <body>
+
+    <!-- PANTALLA DE LOGIN -->
     <div id="screen-login" class="screen active">
         <div class="login-container">
             <div class="logo-section">
@@ -31,6 +33,7 @@
         </div>
     </div>
 
+    <!-- PANTALLA PRINCIPAL -->
     <div id="screen-main" class="screen">
         <div class="header">
             <div class="user-info">
@@ -40,14 +43,15 @@
                     <p class="status-online"><i class="fas fa-circle"></i> Conectado a Facebook</p>
                 </div>
             </div>
-            <button class="btn-icon" onclick="logout()" title="Cerrar sesión">
-                <i class="fas fa-sign-out-alt"></i>
-            </button>
+            <div class="header-actions">
+                <button class="btn-icon" onclick="backToApp()" title="Volver a la app">
+                    <i class="fas fa-home"></i>
+                </button>
+                <button class="btn-icon" onclick="logout()" title="Cerrar sesión">
+                    <i class="fas fa-sign-out-alt"></i>
+                </button>
+            </div>
         </div>
-
-        <button class="btn-floating" onclick="backToApp()" title="Volver a la app">
-            <i class="fas fa-home"></i>
-        </button>
 
         <div class="menu-grid">
             <div class="menu-card" onclick="showScreen('screen-publish')">
@@ -77,6 +81,7 @@
         </div>
     </div>
 
+    <!-- PANTALLA DE NUEVA PUBLICACIÓN -->
     <div id="screen-publish" class="screen">
         <div class="screen-header">
             <button class="btn-back" onclick="showScreen('screen-main')"><i class="fas fa-arrow-left"></i></button>
@@ -89,7 +94,10 @@
             </div>
             <div class="input-group">
                 <label>Seleccionar lista de grupos</label>
-                <select id="groupList"><option value="">-- Selecciona una lista --</option><option value="all">Todos los grupos cargados</option></select>
+                <select id="groupList">
+                    <option value="">-- Selecciona una lista --</option>
+                    <option value="all">Todos los grupos cargados</option>
+                </select>
             </div>
             <div class="input-group">
                 <label>Adjuntar archivos</label>
@@ -100,6 +108,7 @@
         </div>
     </div>
 
+    <!-- PANTALLA DE GRUPOS -->
     <div id="screen-groups" class="screen">
         <div class="screen-header">
             <button class="btn-back" onclick="showScreen('screen-main')"><i class="fas fa-arrow-left"></i></button>
@@ -120,6 +129,7 @@
         </div>
     </div>
 
+    <!-- PANTALLA DE PLANTILLAS -->
     <div id="screen-templates" class="screen">
         <div class="screen-header">
             <button class="btn-back" onclick="showScreen('screen-main')"><i class="fas fa-arrow-left"></i></button>
@@ -133,6 +143,7 @@
         </div>
     </div>
 
+    <!-- PANTALLA DE HISTORIAL -->
     <div id="screen-history" class="screen">
         <div class="screen-header">
             <button class="btn-back" onclick="showScreen('screen-main')"><i class="fas fa-arrow-left"></i></button>
@@ -142,6 +153,7 @@
         <div class="content"><div id="historyList" class="history-list"></div></div>
     </div>
 
+    <!-- PANTALLA DE PROGRAMACIÓN -->
     <div id="screen-schedule" class="screen">
         <div class="screen-header">
             <button class="btn-back" onclick="showScreen('screen-main')"><i class="fas fa-arrow-left"></i></button>
@@ -156,6 +168,7 @@
         </div>
     </div>
 
+    <!-- PANTALLA DE CONFIGURACIÓN -->
     <div id="screen-settings" class="screen">
         <div class="screen-header">
             <button class="btn-back" onclick="showScreen('screen-main')"><i class="fas fa-arrow-left"></i></button>
@@ -164,25 +177,43 @@
         <div class="content">
             <div class="settings-section">
                 <h3><i class="fas fa-clock"></i> Intervalos</h3>
-                <div class="input-group"><label>Intervalo corto (segundos)</label>
-                    <div class="range-inputs"><input type="number" id="intervalMin" value="5"><span>a</span><input type="number" id="intervalMax" value="20"></div>
+                <div class="input-group">
+                    <label>Intervalo corto (segundos)</label>
+                    <div class="range-inputs">
+                        <input type="number" id="intervalMin" value="5">
+                        <span>a</span>
+                        <input type="number" id="intervalMax" value="20">
+                    </div>
                 </div>
-                <div class="input-group"><label>Pausa larga después de X grupos</label><input type="number" id="pauseAfterGroups" value="10"></div>
-                <div class="input-group"><label>Duración de pausa (minutos)</label>
-                    <div class="range-inputs"><input type="number" id="pauseMin" value="10"><span>a</span><input type="number" id="pauseMax" value="30"></div>
+                <div class="input-group">
+                    <label>Pausa larga después de X grupos</label>
+                    <input type="number" id="pauseAfterGroups" value="10">
+                </div>
+                <div class="input-group">
+                    <label>Duración de pausa (minutos)</label>
+                    <div class="range-inputs">
+                        <input type="number" id="pauseMin" value="10">
+                        <span>a</span>
+                        <input type="number" id="pauseMax" value="30">
+                    </div>
                 </div>
             </div>
             <div class="settings-section">
                 <h3><i class="fas fa-mobile-alt"></i> Modo de trabajo</h3>
-                <div class="toggle-option"><div><strong>Segundo plano</strong><p>Trabajar con pantalla apagada</p></div>
-                    <label class="switch"><input type="checkbox" id="backgroundMode"><span class="slider"></span></label></div>
-                <div class="toggle-option"><div><strong>Pantalla encendida</strong><p>Más seguro</p></div>
-                    <label class="switch"><input type="checkbox" id="keepScreenOn" checked><span class="slider"></span></label></div>
+                <div class="toggle-option">
+                    <div><strong>Segundo plano</strong><p>Trabajar con pantalla apagada</p></div>
+                    <label class="switch"><input type="checkbox" id="backgroundMode"><span class="slider"></span></label>
+                </div>
+                <div class="toggle-option">
+                    <div><strong>Pantalla encendida</strong><p>Más seguro</p></div>
+                    <label class="switch"><input type="checkbox" id="keepScreenOn" checked><span class="slider"></span></label>
+                </div>
             </div>
             <button class="btn-primary" onclick="saveSettings()"><i class="fas fa-save"></i> Guardar</button>
         </div>
     </div>
 
+    <!-- MODAL DE PROGRESO -->
     <div id="progressModal" class="modal">
         <div class="modal-content">
             <h3><i class="fas fa-rocket"></i> Publicando...</h3>
@@ -193,6 +224,7 @@
         </div>
     </div>
 
+    <!-- MODAL DE CAPTCHA -->
     <div id="captchaModal" class="modal">
         <div class="modal-content warning">
             <h3><i class="fas fa-exclamation-triangle"></i> Verificación requerida</h3>
