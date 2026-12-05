@@ -1,11 +1,6 @@
 const AppState = {
-    isLoggedIn: false,
-    userName: 'Usuario',
-    groups: [],
-    lists: [],
-    templates: [],
-    history: [],
-    scheduled: [],
+    isLoggedIn: false, userName: 'Usuario', userPhoto: '',
+    groups: [], lists: [], templates: [], history: [], scheduled: [],
     settings: { intervalMin: 5, intervalMax: 20, pauseAfterGroups: 10, pauseMin: 10, pauseMax: 30, backgroundMode: false, keepScreenOn: true },
     selectedFiles: []
 };
@@ -16,14 +11,26 @@ document.addEventListener('DOMContentLoaded', () => {
 });
 
 window.appCallbacks = {
-    onAlreadyLoggedIn: (name, ok) => {
-        if (ok) { AppState.isLoggedIn = true; AppState.userName = name; saveToStorage(); showMainScreen(); }
+    onAlreadyLoggedIn: (name, photo, ok) => {
+        if (ok) {
+            AppState.isLoggedIn = true;
+            AppState.userName = name;
+            AppState.userPhoto = photo || '';
+            saveToStorage();
+            showMainScreen();
+        }
     },
     onGroupsLoaded: (groups) => {
         AppState.groups = groups || [];
         saveToStorage();
         renderGroups();
         if (AppState.groups.length === 0) alert('No se encontraron grupos. Asegúrate de estar logueado en Facebook.');
+    },
+    onPublishStart: (total) => {
+        document.getElementById('progressFill').style.width = '0%';
+        document.getElementById('progressText').textContent = `Iniciando publicación en ${total} grupos...`;
+        document.getElementById('progressDetails').innerHTML = '';
+        document.getElementById('progressModal').classList.add('active');
     },
     onPublishProgress: (c, t, name, ok) => {
         document.getElementById('progressFill').style.width = (c / t * 100) + '%';
@@ -32,10 +39,18 @@ window.appCallbacks = {
         d.className = 'progress-item ' + (ok ? 'success' : 'error');
         d.textContent = (ok ? '✓ ' : '✗ ') + name;
         document.getElementById('progressDetails').appendChild(d);
+        document.getElementById('progressDetails').scrollTop = document.getElementById('progressDetails').scrollHeight;
+    },
+    onLongPause: (minutes) => {
+        document.getElementById('progressText').textContent = `⏸ Pausa larga de ${minutes} minutos...`;
     },
     onPublishComplete: (s, f) => {
-        document.getElementById('progressText').textContent = `Completado: ${s} éxitos, ${f} fallos`;
-        setTimeout(() => document.getElementById('progressModal').classList.remove('active'), 2500);
+        document.getElementById('progressText').textContent = `✅ Completado: ${s} éxitos, ${f} fallos`;
+        AppState.history.unshift({
+            groupName: `${s} grupos`, success: f === 0, timestamp: Date.now()
+        });
+        saveToStorage();
+        setTimeout(() => document.getElementById('progressModal').classList.remove('active'), 3000);
     },
     onCaptchaRequired: () => document.getElementById('captchaModal').classList.add('active')
 };
@@ -48,6 +63,7 @@ function showScreen(id) {
     if (id === 'screen-history') renderHistory();
     if (id === 'screen-schedule') renderScheduled();
     if (id === 'screen-settings') loadSettingsUI();
+    if (id === 'screen-publish') updateGroupList();
 }
 
 function startFacebookLogin() {
@@ -61,12 +77,16 @@ function backToApp() { if (window.AndroidInterface) window.AndroidInterface.back
 
 function showMainScreen() {
     document.getElementById('userName').textContent = AppState.userName;
+    const avatar = document.querySelector('.avatar');
+    if (AppState.userPhoto && avatar) {
+        avatar.innerHTML = `<img src="${AppState.userPhoto}" style="width:100%;height:100%;border-radius:50%;object-fit:cover;">`;
+    }
     showScreen('screen-main');
 }
 
 function logout() {
     if (!confirm('¿Cerrar sesión?')) return;
-    AppState.isLoggedIn = false; AppState.userName = 'Usuario'; saveToStorage();
+    AppState.isLoggedIn = false; AppState.userName = 'Usuario'; AppState.userPhoto = ''; saveToStorage();
     if (window.AndroidInterface) window.AndroidInterface.logoutFacebook();
     showScreen('screen-login');
     const b = document.getElementById('btnLogin');
@@ -76,14 +96,14 @@ function logout() {
 
 function loadGroups() {
     if (window.AndroidInterface) {
-        alert('Se abrirá Facebook para leer tus grupos. Espera unos segundos y vuelve a la app.');
+        alert('Se abrirá Facebook para leer tus grupos. Espera 5-10 segundos y vuelve a la app con el botón "Volver".');
         window.AndroidInterface.loadGroups();
     }
 }
 
 function renderGroups() {
     const c = document.getElementById('groupsList');
-    if (!AppState.groups.length) { c.innerHTML = '<div class="empty-state"><i class="fas fa-users"></i><p>No hay grupos cargados</p></div>'; return; }
+    if (!AppState.groups.length) { c.innerHTML = '<div class="empty-state"><i class="fas fa-users"></i><p>No hay grupos cargados</p><button class="btn-link" onclick="loadGroups()">Cargar ahora</button></div>'; return; }
     c.innerHTML = AppState.groups.map(g => `
         <div class="group-item">
             <input type="checkbox" id="g-${g.id}" ${g.selected ? 'checked' : ''} onchange="toggleGroup('${g.id}')">
@@ -93,7 +113,15 @@ function renderGroups() {
 
 function toggleGroup(id) {
     const g = AppState.groups.find(x => x.id === id);
-    if (g) { g.selected = !g.selected; saveToStorage(); }
+    if (g) { g.selected = !g.selected; saveToStorage(); updateGroupList(); }
+}
+
+function updateGroupList() {
+    const sel = document.getElementById('groupList');
+    const selected = AppState.groups.filter(g => g.selected);
+    sel.innerHTML = '<option value="">-- Selecciona --</option>' +
+        (selected.length ? `<option value="selected">${selected.length} grupos seleccionados</option>` : '') +
+        '<option value="all">Todos los grupos cargados (' + AppState.groups.length + ')</option>';
 }
 
 function createList() {
@@ -124,11 +152,28 @@ function startPublishing() {
     const text = document.getElementById('publishText').value.trim();
     const list = document.getElementById('groupList').value;
     if (!text) return alert('Escribe un mensaje');
-    if (!list) return alert('Selecciona una lista');
-    if (window.AndroidInterface) window.AndroidInterface.startPublishing(text, list, JSON.stringify(AppState.selectedFiles));
+    if (!list) return alert('Selecciona grupos');
+
+    let groupsToPublish;
+    if (list === 'all') groupsToPublish = AppState.groups;
+    else if (list === 'selected') groupsToPublish = AppState.groups.filter(g => g.selected);
+    else return alert('Lista inválida');
+
+    if (!groupsToPublish.length) return alert('No hay grupos para publicar');
+
+    const idsJson = JSON.stringify(groupsToPublish.map(g => ({ id: g.id, name: g.name })));
+    const settingsJson = JSON.stringify(AppState.settings);
+
+    if (window.AndroidInterface) window.AndroidInterface.startPublishing(text, idsJson, settingsJson);
 }
 
-function cancelPublishing() { document.getElementById('progressModal').classList.remove('active'); if (window.AndroidInterface) window.AndroidInterface.cancelPublishing(); }
+function cancelPublishing() {
+    if (confirm('¿Cancelar publicación?')) {
+        document.getElementById('progressModal').classList.remove('active');
+        if (window.AndroidInterface) window.AndroidInterface.cancelPublishing();
+    }
+}
+
 function captchaResolved() { document.getElementById('captchaModal').classList.remove('active'); if (window.AndroidInterface) window.AndroidInterface.captchaResolved(); }
 
 function saveTemplate() {
@@ -147,8 +192,17 @@ function renderTemplates() {
     c.innerHTML = AppState.templates.map(t => `
         <div class="template-item">
             <div style="flex:1"><strong>${escapeHtml(t.name)}</strong><p class="hint">${escapeHtml(t.text.substring(0, 60))}...</p></div>
+            <button class="btn-icon" onclick="useTemplate('${t.id}')"><i class="fas fa-check"></i></button>
             <button class="btn-icon" onclick="deleteTemplate('${t.id}')"><i class="fas fa-trash"></i></button>
         </div>`).join('');
+}
+
+function useTemplate(id) {
+    const t = AppState.templates.find(x => x.id === id);
+    if (t) {
+        document.getElementById('publishText').value = t.text;
+        showScreen('screen-publish');
+    }
 }
 
 function deleteTemplate(id) { AppState.templates = AppState.templates.filter(t => t.id !== id); saveToStorage(); renderTemplates(); }
@@ -214,11 +268,5 @@ function renderHistory() {
 }
 
 function saveToStorage() { try { localStorage.setItem('zulribotface_state', JSON.stringify(AppState)); } catch(e) {} }
-
-function loadFromStorage() {
-    try { const s = localStorage.getItem('zulribotface_state'); if (s) Object.assign(AppState, JSON.parse(s)); } catch(e) {}
-}
-
-function escapeHtml(str) {
-    return String(str).replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
-}
+function loadFromStorage() { try { const s = localStorage.getItem('zulribotface_state'); if (s) Object.assign(AppState, JSON.parse(s)); } catch(e) {} }
+function escapeHtml(str) { return String(str).replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m])); }
