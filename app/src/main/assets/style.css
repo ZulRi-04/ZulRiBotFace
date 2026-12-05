@@ -339,3 +339,5 @@ input:checked + .slider:before { transform: translateX(22px); }
 ::-webkit-scrollbar { width: 6px; }
 ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb { background: var(--primary); border-radius: 10px; }
+/* Icono para listas */
+.card-icon.lists { background: linear-gradient(135deg, #ff9a9e, #fad0c4); }

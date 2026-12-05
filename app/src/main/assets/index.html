@@ -60,7 +60,11 @@
             </div>
             <div class="menu-card" onclick="showScreen('screen-groups')">
                 <div class="card-icon groups"><i class="fas fa-users"></i></div>
-                <h3>Mis Grupos</h3><p>Gestionar listas</p>
+                <h3>Mis Grupos</h3><p>Ver grupos de Facebook</p>
+            </div>
+            <div class="menu-card" onclick="showScreen('screen-lists')">
+                <div class="card-icon lists"><i class="fas fa-list"></i></div>
+                <h3>Listas</h3><p>Gestionar listas de grupos</p>
             </div>
             <div class="menu-card" onclick="showScreen('screen-templates')">
                 <div class="card-icon templates"><i class="fas fa-file-alt"></i></div>
@@ -81,6 +85,45 @@
         </div>
     </div>
 
+    <!-- PANTALLA MIS GRUPOS (WebView de Facebook) -->
+    <div id="screen-groups" class="screen">
+        <div class="screen-header">
+            <button class="btn-back" onclick="showScreen('screen-main')"><i class="fas fa-arrow-left"></i></button>
+            <h2>Mis Grupos</h2>
+        </div>
+        <div class="content">
+            <p class="hint"><i class="fas fa-info-circle"></i> Aquí puedes ver todos tus grupos de Facebook. Para agregar grupos a una lista, ve a "Listas" y crea una nueva.</p>
+            <button class="btn-primary" onclick="showFacebookGroups()"><i class="fas fa-sync-alt"></i> Ver grupos de Facebook</button>
+        </div>
+    </div>
+
+    <!-- PANTALLA LISTAS -->
+    <div id="screen-lists" class="screen">
+        <div class="screen-header">
+            <button class="btn-back" onclick="showScreen('screen-main')"><i class="fas fa-arrow-left"></i></button>
+            <h2>Listas de Grupos</h2>
+        </div>
+        <div class="content">
+            <div class="input-group">
+                <label>Crear nueva lista</label>
+                <div class="input-with-button">
+                    <input type="text" id="newListName" placeholder="Nombre de la lista">
+                    <button class="btn-secondary" onclick="createList()"><i class="fas fa-plus"></i></button>
+                </div>
+            </div>
+            
+            <div id="listsContainer" class="lists-container"></div>
+            
+            <!-- Sección para agregar grupos a una lista -->
+            <div id="addGroupsSection" style="display: none; margin-top: 20px;">
+                <h3 style="margin-bottom: 15px; font-size: 16px;">Agregando a: <span id="currentListName"></span></h3>
+                <p class="hint"><i class="fas fa-hand-pointer"></i> Toca un grupo para agregarlo a la lista. No navegarás al grupo.</p>
+                <button class="btn-primary" onclick="showFacebookGroupsForList()"><i class="fas fa-users"></i> Ver y agregar grupos</button>
+                <button class="btn-secondary" onclick="finishAddingGroups()" style="margin-top: 10px;"><i class="fas fa-check"></i> Terminar</button>
+            </div>
+        </div>
+    </div>
+
     <!-- PANTALLA DE NUEVA PUBLICACIÓN -->
     <div id="screen-publish" class="screen">
         <div class="screen-header">
@@ -96,7 +139,6 @@
                 <label>Seleccionar lista de grupos</label>
                 <select id="groupList">
                     <option value="">-- Selecciona una lista --</option>
-                    <option value="all">Todos los grupos cargados</option>
                 </select>
             </div>
             <div class="input-group">
@@ -105,27 +147,6 @@
                 <div id="fileList" class="file-list"></div>
             </div>
             <button class="btn-primary btn-large" onclick="startPublishing()"><i class="fas fa-rocket"></i> Iniciar Publicación</button>
-        </div>
-    </div>
-
-    <!-- PANTALLA DE GRUPOS -->
-    <div id="screen-groups" class="screen">
-        <div class="screen-header">
-            <button class="btn-back" onclick="showScreen('screen-main')"><i class="fas fa-arrow-left"></i></button>
-            <h2>Mis Grupos</h2>
-        </div>
-        <div class="content">
-            <button class="btn-primary" onclick="loadGroups()"><i class="fas fa-sync-alt"></i> Cargar grupos de Facebook</button>
-            <p class="hint"><i class="fas fa-info-circle"></i> Los grupos se cargarán en segundo plano. Espera unos segundos.</p>
-            <div id="groupsList" class="groups-list"></div>
-            <div class="input-group" style="margin-top:20px;">
-                <label>Crear nueva lista</label>
-                <div class="input-with-button">
-                    <input type="text" id="newListName" placeholder="Nombre de la lista">
-                    <button class="btn-secondary" onclick="createList()"><i class="fas fa-plus"></i></button>
-                </div>
-            </div>
-            <div id="listsContainer" class="lists-container"></div>
         </div>
     </div>
 

@@ -2,7 +2,8 @@ const AppState = {
     isLoggedIn: false, userName: 'Usuario', userPhoto: '',
     groups: [], lists: [], templates: [], history: [], scheduled: [],
     settings: { intervalMin: 5, intervalMax: 20, pauseAfterGroups: 10, pauseMin: 10, pauseMax: 30, backgroundMode: false, keepScreenOn: true },
-    selectedFiles: []
+    selectedFiles: [],
+    currentListId: null
 };
 
 document.addEventListener('DOMContentLoaded', () => {
@@ -20,14 +21,31 @@ window.appCallbacks = {
             showMainScreen();
         }
     },
-    onGroupsLoaded: (groups) => {
-        AppState.groups = groups || [];
-        saveToStorage();
-        renderGroups();
-        if (AppState.groups.length === 0) {
-            alert('No se encontraron grupos. Asegúrate de estar logueado en Facebook.');
-        } else {
-            alert('✓ ' + AppState.groups.length + ' grupos cargados correctamente');
+    onGroupCaptured: (id, name, url) => {
+        // Verificar si ya existe en la lista actual
+        if (AppState.currentListId) {
+            const list = AppState.lists.find(l => l.id === AppState.currentListId);
+            if (list) {
+                const exists = list.groupIds.find(g => g.id === id);
+                if (!exists) {
+                    list.groupIds.push({ id, name, url });
+                    saveToStorage();
+                    renderLists();
+                    
+                    // Mostrar toast
+                    const toast = document.createElement('div');
+                    toast.style.cssText = 'position: fixed; bottom: 80px; left: 50%; transform: translateX(-50%); background: var(--success); color: white; padding: 12px 24px; border-radius: 25px; z-index: 1000; font-size: 14px; box-shadow: 0 4px 12px rgba(0,0,0,0.3);';
+                    toast.textContent = '✓ Grupo agregado: ' + name;
+                    document.body.appendChild(toast);
+                    setTimeout(() => toast.remove(), 2000);
+                } else {
+                    const toast = document.createElement('div');
+                    toast.style.cssText = 'position: fixed; bottom: 80px; left: 50%; transform: translateX(-50%); background: var(--warning); color: white; padding: 12px 24px; border-radius: 25px; z-index: 1000; font-size: 14px; box-shadow: 0 4px 12px rgba(0,0,0,0.3);';
+                    toast.textContent = '⚠ Grupo ya está en la lista';
+                    document.body.appendChild(toast);
+                    setTimeout(() => toast.remove(), 2000);
+                }
+            }
         }
     },
     onPublishStart: (total) => {
@@ -60,7 +78,7 @@ window.appCallbacks = {
 function showScreen(id) {
     document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
     document.getElementById(id).classList.add('active');
-    if (id === 'screen-groups') { renderGroups(); renderLists(); }
+    if (id === 'screen-lists') renderLists();
     if (id === 'screen-templates') renderTemplates();
     if (id === 'screen-history') renderHistory();
     if (id === 'screen-schedule') renderScheduled();
@@ -96,67 +114,114 @@ function logout() {
     b.disabled = false;
 }
 
-function loadGroups() {
-    if (window.AndroidInterface) window.AndroidInterface.loadGroups();
+function showFacebookGroups() {
+    if (window.AndroidInterface) window.AndroidInterface.showFacebookGroups();
 }
 
-function renderGroups() {
-    const c = document.getElementById('groupsList');
-    if (!AppState.groups.length) {
-        c.innerHTML = '<div class="empty-state"><i class="fas fa-users"></i><p>No hay grupos cargados</p><button class="btn-link" onclick="loadGroups()">Cargar ahora</button></div>';
-        return;
-    }
-    c.innerHTML = AppState.groups.map(g =>
-        '<div class="group-item"><input type="checkbox" id="g-' + g.id + '" ' + (g.selected ? 'checked' : '') + ' onchange="toggleGroup(\'' + g.id + '\')"><label for="g-' + g.id + '">' + escapeHtml(g.name) + '</label></div>'
-    ).join('');
+function showFacebookGroupsForList() {
+    AppState.currentListId = document.getElementById('currentListName').dataset.listId;
+    if (window.AndroidInterface) window.AndroidInterface.showFacebookGroups();
 }
 
-function toggleGroup(id) {
-    const g = AppState.groups.find(x => x.id === id);
-    if (g) { g.selected = !g.selected; saveToStorage(); updateGroupList(); }
-}
-
-function updateGroupList() {
-    const sel = document.getElementById('groupList');
-    const selected = AppState.groups.filter(g => g.selected);
-    sel.innerHTML = '<option value="">-- Selecciona --</option>' +
-        (selected.length ? '<option value="selected">' + selected.length + ' grupos seleccionados</option>' : '') +
-        '<option value="all">Todos los grupos cargados (' + AppState.groups.length + ')</option>';
+function finishAddingGroups() {
+    AppState.currentListId = null;
+    document.getElementById('addGroupsSection').style.display = 'none';
+    if (window.AndroidInterface) window.AndroidInterface.hideFacebookGroups();
+    renderLists();
 }
 
 function createList() {
     const name = document.getElementById('newListName').value.trim();
     if (!name) return alert('Ponle nombre a la lista');
-    const selected = AppState.groups.filter(g => g.selected).map(g => g.id);
-    AppState.lists.push({ id: Date.now().toString(), name, groupIds: selected });
+    const list = { id: Date.now().toString(), name, groupIds: [] };
+    AppState.lists.push(list);
     document.getElementById('newListName').value = '';
-    saveToStorage(); renderLists();
+    saveToStorage();
+    renderLists();
 }
 
 function renderLists() {
     const c = document.getElementById('listsContainer');
-    if (!AppState.lists.length) { c.innerHTML = '<p class="hint">No hay listas creadas</p>'; return; }
-    c.innerHTML = AppState.lists.map(l =>
-        '<div class="list-item"><i class="fas fa-list"></i><span style="flex:1">' + escapeHtml(l.name) + ' (' + l.groupIds.length + ' grupos)</span><button class="btn-icon" onclick="deleteList(\'' + l.id + '\')"><i class="fas fa-trash"></i></button></div>'
+    if (!AppState.lists.length) { 
+        c.innerHTML = '<p class="hint">No hay listas creadas</p>'; 
+        return; 
+    }
+    c.innerHTML = AppState.lists.map(l => 
+        '<div class="list-item">' +
+        '<i class="fas fa-list"></i>' +
+        '<span style="flex:1">' + escapeHtml(l.name) + ' (' + l.groupIds.length + ' grupos)</span>' +
+        '<button class="btn-icon" onclick="editList(\'' + l.id + '\')" style="margin-right: 5px;"><i class="fas fa-edit"></i></button>' +
+        '<button class="btn-icon" onclick="deleteList(\'' + l.id + '\')"><i class="fas fa-trash"></i></button>' +
+        '</div>'
     ).join('');
 }
 
-function deleteList(id) { AppState.lists = AppState.lists.filter(l => l.id !== id); saveToStorage(); renderLists(); }
+function editList(id) {
+    const list = AppState.lists.find(l => l.id === id);
+    if (!list) return;
+    
+    document.getElementById('currentListName').textContent = list.name;
+    document.getElementById('currentListName').dataset.listId = id;
+    document.getElementById('addGroupsSection').style.display = 'block';
+    
+    // Mostrar grupos en la lista
+    const groupsHtml = list.groupIds.length > 0 
+        ? list.groupIds.map(g => 
+            '<div class="group-item">' +
+            '<label for="g-' + g.id + '">' + escapeHtml(g.name) + '</label>' +
+            '<button class="btn-icon" onclick="removeGroupFromList(\'' + id + '\', \'' + g.id + '\')"><i class="fas fa-times"></i></button>' +
+            '</div>'
+          ).join('')
+        : '<p class="hint">No hay grupos en esta lista. Toca "Ver y agregar grupos" para agregar.</p>';
+    
+    const groupsContainer = document.createElement('div');
+    groupsContainer.id = 'listGroupsContainer';
+    groupsContainer.innerHTML = groupsHtml;
+    groupsContainer.style.marginTop = '15px';
+    
+    const existing = document.getElementById('listGroupsContainer');
+    if (existing) existing.remove();
+    
+    document.getElementById('addGroupsSection').appendChild(groupsContainer);
+}
+
+function removeGroupFromList(listId, groupId) {
+    const list = AppState.lists.find(l => l.id === listId);
+    if (list) {
+        list.groupIds = list.groupIds.filter(g => g.id !== groupId);
+        saveToStorage();
+        editList(listId);
+    }
+}
+
+function deleteList(id) {
+    if (!confirm('¿Eliminar esta lista?')) return;
+    AppState.lists = AppState.lists.filter(l => l.id !== id);
+    saveToStorage();
+    renderLists();
+}
+
+function updateGroupList() {
+    const sel = document.getElementById('groupList');
+    sel.innerHTML = '<option value="">-- Selecciona una lista --</option>' +
+        AppState.lists.map(l => '<option value="' + l.id + '">' + escapeHtml(l.name) + ' (' + l.groupIds.length + ' grupos)</option>').join('');
+}
+
 function selectFiles() { if (window.AndroidInterface) window.AndroidInterface.selectFiles(); }
 
 function startPublishing() {
     const text = document.getElementById('publishText').value.trim();
-    const list = document.getElementById('groupList').value;
+    const listId = document.getElementById('groupList').value;
     if (!text) return alert('Escribe un mensaje');
-    if (!list) return alert('Selecciona grupos');
-    let groupsToPublish;
-    if (list === 'all') groupsToPublish = AppState.groups;
-    else if (list === 'selected') groupsToPublish = AppState.groups.filter(g => g.selected);
-    else return alert('Lista inválida');
-    if (!groupsToPublish.length) return alert('No hay grupos para publicar');
-    const idsJson = JSON.stringify(groupsToPublish.map(g => ({ id: g.id, name: g.name, url: g.url })));
+    if (!listId) return alert('Selecciona una lista');
+    
+    const list = AppState.lists.find(l => l.id === listId);
+    if (!list || list.groupIds.length === 0) return alert('La lista no tiene grupos');
+    
+    const groupsJson = JSON.stringify(list.groupIds);
     const settingsJson = JSON.stringify(AppState.settings);
-    if (window.AndroidInterface) window.AndroidInterface.startPublishing(text, idsJson, settingsJson);
+    
+    if (window.AndroidInterface) window.AndroidInterface.startPublishing(text, groupsJson, settingsJson);
 }
 
 function cancelPublishing() {
@@ -181,7 +246,7 @@ function saveTemplate() {
 function renderTemplates() {
     const c = document.getElementById('templatesList');
     if (!AppState.templates.length) { c.innerHTML = '<p class="hint">No hay plantillas</p>'; return; }
-    c.innerHTML = AppState.templates.map(t =>
+    c.innerHTML = AppState.templates.map(t => 
         '<div class="template-item"><div style="flex:1"><strong>' + escapeHtml(t.name) + '</strong><p class="hint">' + escapeHtml(t.text.substring(0, 60)) + '...</p></div><button class="btn-icon" onclick="useTemplate(\'' + t.id + '\')"><i class="fas fa-check"></i></button><button class="btn-icon" onclick="deleteTemplate(\'' + t.id + '\')"><i class="fas fa-trash"></i></button></div>'
     ).join('');
 }
@@ -207,7 +272,7 @@ function schedulePublish() {
 function renderScheduled() {
     const c = document.getElementById('scheduledList');
     if (!AppState.scheduled.length) { c.innerHTML = '<p class="hint">No hay programaciones</p>'; return; }
-    c.innerHTML = AppState.scheduled.map(s =>
+    c.innerHTML = AppState.scheduled.map(s => 
         '<div class="scheduled-item"><i class="fas fa-calendar"></i><div style="flex:1"><strong>' + new Date(s.dateTime).toLocaleString() + '</strong><p class="hint">' + escapeHtml(s.text.substring(0, 40)) + '</p></div><button class="btn-icon" onclick="deleteScheduled(\'' + s.id + '\')"><i class="fas fa-trash"></i></button></div>'
     ).join('');
 }
@@ -243,7 +308,7 @@ function clearHistory() { if (confirm('¿Borrar historial?')) { AppState.history
 function renderHistory() {
     const c = document.getElementById('historyList');
     if (!AppState.history.length) { c.innerHTML = '<div class="empty-state"><i class="fas fa-history"></i><p>Sin publicaciones</p></div>'; return; }
-    c.innerHTML = AppState.history.map(h =>
+    c.innerHTML = AppState.history.map(h => 
         '<div class="history-item"><i class="fas fa-' + (h.success ? 'check-circle' : 'times-circle') + '" style="color:' + (h.success ? 'var(--success)' : 'var(--danger)') + '"></i><div style="flex:1"><strong>' + escapeHtml(h.groupName) + '</strong><p class="hint">' + new Date(h.timestamp).toLocaleString() + '</p></div></div>'
     ).join('');
 }
