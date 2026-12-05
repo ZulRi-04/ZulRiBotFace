@@ -41,6 +41,7 @@ class MainActivity : AppCompatActivity() {
     private var lastGroupCount = 0
     private var maxScrollAttempts = 50
     private var loginRedirectPending = false
+    private var profileExtracted = false
 
     private val TAG = "ZulRiBotFace"
     private val PREFS_NAME = "ZulRiBotFacePrefs"
@@ -52,6 +53,8 @@ class MainActivity : AppCompatActivity() {
     private val APP_URL = "file:///android_asset/index.html"
     private val FB_LOGIN_MOBILE = "https://m.facebook.com/login/"
     private val FB_LOGIN_DESKTOP = "https://www.facebook.com/login/"
+    private val FB_HOME_MOBILE = "https://m.facebook.com/"
+    private val FB_HOME_DESKTOP = "https://www.facebook.com/"
     private val FB_PROFILE_MOBILE = "https://m.facebook.com/me"
     private val FB_PROFILE_DESKTOP = "https://www.facebook.com/me"
     private val FB_GROUPS_MOBILE = "https://m.facebook.com/bookmarks/groups/"
@@ -110,7 +113,6 @@ class MainActivity : AppCompatActivity() {
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
                 Log.d(TAG, "=== Página: $url ===")
-                Log.d(TAG, "Estados: FB=$isFacebookMode LoginHandled=$loginHandled Perfil=$isExtractingProfile Scroll=$isScrollingGroups Grupos=$isExtractingGroups Pub=$isPublishing RedirectPending=$loginRedirectPending")
 
                 if (url == null) return
 
@@ -120,15 +122,16 @@ class MainActivity : AppCompatActivity() {
                     if (hasFacebookSession()) {
                         Log.d(TAG, "✓ Login confirmado - preparando redirección")
                         loginRedirectPending = true
-                        // Esperar 2 segundos y volver a la app
                         webView?.postDelayed({
                             doLoginRedirect()
                         }, 2000)
                     }
                 }
 
-                // 2. Extracción de perfil (después de volver a la app)
-                if (isExtractingProfile && (url.contains("facebook.com/me") || url.contains("facebook.com/profile"))) {
+                // 2. Extracción de perfil: ahora acepta CUALQUIER página de Facebook
+                if (isExtractingProfile && !profileExtracted && url.contains("facebook.com")) {
+                    Log.d(TAG, "Extrayendo perfil desde: $url")
+                    profileExtracted = true
                     extractProfileData()
                 }
 
@@ -166,15 +169,11 @@ class MainActivity : AppCompatActivity() {
         loginRedirectPending = false
         loginHandled = true
         isFacebookMode = false
+        profileExtracted = false
         
-        // Volver a la app PRIMERO
-        webView?.loadUrl(APP_URL)
-        
-        // Luego, en background, extraer el perfil
-        webView?.postDelayed({
-            isExtractingProfile = true
-            webView?.loadUrl(getProfileUrl())
-        }, 2000)
+        // PRIMERO: ir a Facebook para extraer perfil
+        isExtractingProfile = true
+        webView?.loadUrl(getProfileUrl())
     }
 
     private fun getLoginUrl(): String = if (useDesktopFacebook) FB_LOGIN_DESKTOP else FB_LOGIN_MOBILE
@@ -189,7 +188,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun extractProfileData() {
-        Log.d(TAG, "Extrayendo perfil (desktop=$useDesktopFacebook)...")
+        Log.d(TAG, "Ejecutando JS de extracción de perfil...")
         
         webView?.postDelayed({
             val js = """
@@ -250,7 +249,7 @@ class MainActivity : AppCompatActivity() {
                         if (!result.name) {
                             var profileUrl = window.location.href;
                             var urlMatch = profileUrl.match(/facebook\.com\/([a-zA-Z0-9.]+)/);
-                            if (urlMatch && urlMatch[1] !== 'me' && urlMatch[1] !== 'profile.php') {
+                            if (urlMatch && urlMatch[1] !== 'me' && urlMatch[1] !== 'profile.php' && urlMatch[1] !== '') {
                                 result.name = urlMatch[1];
                                 result.debug += 'Nombre del URL. ';
                             }
@@ -334,7 +333,7 @@ class MainActivity : AppCompatActivity() {
             """.trimIndent()
 
             webView?.evaluateJavascript(js, null)
-        }, 5000)
+        }, 4000)
     }
 
     private fun startAutoScroll() {
@@ -573,6 +572,7 @@ class MainActivity : AppCompatActivity() {
         isExtractingGroups = false
         loginHandled = false
         loginRedirectPending = false
+        profileExtracted = false
         webView?.visibility = View.VISIBLE
         webView?.loadUrl(APP_URL)
     }
@@ -595,6 +595,7 @@ class MainActivity : AppCompatActivity() {
                 isFacebookMode = true
                 loginHandled = false
                 loginRedirectPending = false
+                profileExtracted = false
                 webView?.loadUrl(getLoginUrl()) 
             }
         }
@@ -619,8 +620,9 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun onProfileData(name: String, photo: String, debug: String) {
             runOnUiThread {
-                Log.d(TAG, "Perfil - Nombre: '$name', Debug: $debug")
+                Log.d(TAG, "Perfil recibido - Nombre: '$name', Foto: ${if (photo.isNotEmpty()) "SI" else "NO"}, Debug: $debug")
                 isExtractingProfile = false
+                profileExtracted = false
                 
                 if (debug.contains("bloqueó") || name.contains("navegador") || name.contains("browser")) {
                     if (!useDesktopFacebook) {
@@ -632,16 +634,18 @@ class MainActivity : AppCompatActivity() {
                         Toast.makeText(this@MainActivity, "Facebook bloqueó móvil. Usando versión desktop...", Toast.LENGTH_LONG).show()
                         
                         webView?.settings?.userAgentString = DESKTOP_UA
+                        profileExtracted = false
                         webView?.loadUrl(FB_PROFILE_DESKTOP)
                         isExtractingProfile = true
                         return@runOnUiThread
                     } else {
-                        Toast.makeText(this@MainActivity, "Facebook bloquea WebViews. Usa el navegador para login.", Toast.LENGTH_LONG).show()
+                        Toast.makeText(this@MainActivity, "Facebook bloquea WebViews.", Toast.LENGTH_LONG).show()
                     }
                 }
                 
                 saveSession(name, photo)
 
+                // AHORA SÍ: volver a la app definitivamente
                 webView?.loadUrl(APP_URL)
                 webView?.postDelayed({
                     webView?.evaluateJavascript(
@@ -659,6 +663,7 @@ class MainActivity : AppCompatActivity() {
                 isFacebookMode = false
                 loginHandled = false
                 loginRedirectPending = false
+                profileExtracted = false
                 
                 webView?.visibility = View.GONE
                 
