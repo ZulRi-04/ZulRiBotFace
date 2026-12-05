@@ -48,7 +48,8 @@ class MainActivity : AppCompatActivity() {
     private val APP_URL = "file:///android_asset/index.html"
     private val FB_LOGIN_URL = "https://m.facebook.com/login/"
     private val FB_HOME_URL = "https://m.facebook.com/"
-    private val FB_GROUPS_URL = "https://m.facebook.com/bookmarks/groups/"
+    // URL corregida - probada y funcional
+    private val FB_GROUPS_URL = "https://m.facebook.com/groups/?category=your_groups"
 
     private val MOBILE_UA = "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.6099.144 Mobile Safari/537.36"
 
@@ -95,6 +96,7 @@ class MainActivity : AppCompatActivity() {
 
                 if (url == null) return
 
+                // Login
                 if (isFacebookMode && !loginHandled && url.contains("facebook.com")) {
                     if (url.contains("login") || url.contains("checkpoint")) return
                     if (hasFacebookSession()) {
@@ -109,14 +111,19 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
 
+                // Extraer perfil
                 if (isExtractingProfile && url.contains("facebook.com")) {
                     extractProfile()
                 }
 
+                // Scroll de grupos
                 if (isScrollingGroups && url.contains("facebook.com")) {
+                    // Detectar si Facebook muestra error
+                    checkFacebookError(url)
                     startAutoScroll()
                 }
 
+                // Publicación
                 if (isPublishing) handlePublishingStep(url)
             }
         }
@@ -140,6 +147,24 @@ class MainActivity : AppCompatActivity() {
     private fun hasFacebookSession(): Boolean {
         val cookies = CookieManager.getInstance().getCookie("https://m.facebook.com") ?: ""
         return cookies.contains("c_user=") && cookies.contains("xs=")
+    }
+
+    private fun checkFacebookError(url: String) {
+        // Si la URL contiene indicadores de error, cancelar
+        if (url.contains("error") || url.contains("broken") || url.contains("deleted")) {
+            Log.d(TAG, "Facebook muestra error en: $url")
+            cancelGroupLoading()
+        }
+    }
+
+    private fun cancelGroupLoading() {
+        if (isScrollingGroups) {
+            isScrollingGroups = false
+            webView?.evaluateJavascript(
+                "window.appCallbacks && window.appCallbacks.onGroupsLoading(false, 0);", null)
+            webView?.loadUrl(APP_URL)
+            Toast.makeText(this, "Error al cargar grupos. Intenta de nuevo.", Toast.LENGTH_LONG).show()
+        }
     }
 
     private fun extractProfile() {
@@ -196,6 +221,12 @@ class MainActivity : AppCompatActivity() {
         
         val js = """
             (function() {
+                // Verificar si hay error en la página
+                var bodyText = document.body.innerText || '';
+                if (bodyText.includes('enlace') && bodyText.includes('dañado')) {
+                    return 'ERROR_PAGE';
+                }
+                
                 window.scrollTo(0, document.body.scrollHeight);
                 var links = document.querySelectorAll('a[href*="/groups/"]');
                 var seen = {};
@@ -210,10 +241,17 @@ class MainActivity : AppCompatActivity() {
         """.trimIndent()
         
         webView?.evaluateJavascript(js) { result ->
-            val count = result?.replace("\"", "")?.toIntOrNull() ?: 0
+            val cleanResult = result?.replace("\"", "")?.trim() ?: "0"
+            
+            if (cleanResult == "ERROR_PAGE") {
+                Log.d(TAG, "Facebook muestra página de error")
+                cancelGroupLoading()
+                return@evaluateJavascript
+            }
+            
+            val count = cleanResult.toIntOrNull() ?: 0
             Log.d(TAG, "Scroll #$scrollAttempts - $count grupos")
             
-            // ACTUALIZAR EL CONTADOR EN EL OVERLAY
             webView?.evaluateJavascript(
                 "window.appCallbacks && window.appCallbacks.onGroupsLoading(true, $count);", null)
             
@@ -415,7 +453,6 @@ class MainActivity : AppCompatActivity() {
                 isFacebookMode = false
                 loginHandled = false
                 
-                // NO ocultar el WebView. El overlay se maneja desde JS.
                 webView?.evaluateJavascript(
                     "window.appCallbacks && window.appCallbacks.onGroupsLoading(true, 0);", null)
                 
@@ -431,7 +468,6 @@ class MainActivity : AppCompatActivity() {
                 Log.d(TAG, "Grupos recibidos: $json")
                 isScrollingGroups = false
                 
-                // Ocultar overlay PRIMERO
                 webView?.evaluateJavascript("window.appCallbacks && window.appCallbacks.onGroupsLoading(false, 0);", null)
                 
                 try {
