@@ -33,7 +33,8 @@ class MainActivity : AppCompatActivity() {
     private var intervalMax = 20
     private var pauseMin = 10
     private var pauseMax = 30
-    private var useDesktopFacebook = false
+    private var useDesktopFacebook = true // Forzar desktop para que funcione
+    private var isAddingGroupsToList = false
 
     private val TAG = "ZulRiBotFace"
     private val PREFS_NAME = "ZulRiBotFacePrefs"
@@ -43,14 +44,10 @@ class MainActivity : AppCompatActivity() {
     private val KEY_USE_DESKTOP = "useDesktop"
 
     private val APP_URL = "file:///android_asset/index.html"
-    private val FB_LOGIN_MOBILE = "https://m.facebook.com/login/"
-    private val FB_LOGIN_DESKTOP = "https://www.facebook.com/login/"
-    private val FB_HOME_MOBILE = "https://m.facebook.com/"
-    private val FB_HOME_DESKTOP = "https://www.facebook.com/"
-    private val FB_GROUPS_MOBILE = "https://m.facebook.com/groups/?category=your_groups"
-    private val FB_GROUPS_DESKTOP = "https://www.facebook.com/groups/?category=your_groups"
+    private val FB_LOGIN_URL = "https://www.facebook.com/login/"
+    private val FB_HOME_URL = "https://www.facebook.com/"
+    private val FB_GROUPS_URL = "https://www.facebook.com/groups/?category=your_groups"
 
-    private val MOBILE_UA = "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.6099.144 Mobile Safari/537.36"
     private val DESKTOP_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -58,13 +55,8 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
-        val prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
-        useDesktopFacebook = prefs.getBoolean(KEY_USE_DESKTOP, false)
-
         webView = WebView(this)
         setContentView(webView)
-
-        val currentUA = if (useDesktopFacebook) DESKTOP_UA else MOBILE_UA
 
         webView?.settings?.apply {
             javaScriptEnabled = true
@@ -75,7 +67,7 @@ class MainActivity : AppCompatActivity() {
             loadWithOverviewMode = true
             useWideViewPort = true
             setSupportMultipleWindows(false)
-            userAgentString = currentUA
+            userAgentString = DESKTOP_UA
             saveFormData = true
             cacheMode = WebSettings.LOAD_DEFAULT
         }
@@ -89,20 +81,17 @@ class MainActivity : AppCompatActivity() {
         webView?.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                 val url = request?.url?.toString() ?: return false
-                Log.d(TAG, "URL interceptada: $url")
+                Log.d(TAG, "URL: $url")
 
-                // Bloquear intents de Facebook app
                 if (url.startsWith("intent://") && url.contains("com.facebook.katana")) return true
                 if (url.startsWith("fb://")) return true
 
-                // Si estamos en modo grupos y el usuario toca un grupo, capturar sin navegar
-                if (url.contains("/groups/") && url.contains("facebook.com") && !url.contains("category=")) {
-                    Log.d(TAG, "Grupo tocado: $url")
-                    // Extraer ID del grupo
+                // Si estamos agregando grupos a una lista, interceptar clicks en grupos
+                if (isAddingGroupsToList && url.contains("/groups/") && url.contains("facebook.com") && !url.contains("category=")) {
+                    Log.d(TAG, "Grupo tocado en modo lista: $url")
                     val idMatch = Regex("/groups/(\\d+)").find(url)
                     val groupId = idMatch?.groupValues?.get(1) ?: return true
 
-                    // Capturar título de la página (nombre del grupo)
                     val js = """
                         (function() {
                             var title = document.title || '';
@@ -120,23 +109,16 @@ class MainActivity : AppCompatActivity() {
                             val obj = JSONObject(clean)
                             val title = obj.optString("title", "")
                             val h1 = obj.optString("h1", "")
-
                             val candidates = listOf(h1, title)
                             for (c in candidates) {
                                 val trimmed = c.trim()
-                                if (trimmed.length > 3 && trimmed.length < 120 &&
-                                    !trimmed.equals("Facebook", ignoreCase = true)) {
+                                if (trimmed.length > 3 && trimmed.length < 120 && !trimmed.equals("Facebook", ignoreCase = true)) {
                                     name = trimmed
                                     break
                                 }
                             }
-                        } catch (e: Exception) {
-                            Log.e(TAG, "Error capturando título", e)
-                        }
+                        } catch (e: Exception) {}
 
-                        Log.d(TAG, "Grupo capturado: ID=$groupId, Nombre=$name, URL=$url")
-
-                        // Enviar a la app
                         runOnUiThread {
                             webView?.evaluateJavascript(
                                 "window.appCallbacks && window.appCallbacks.onGroupCaptured('$groupId', '$name', '$url');",
@@ -144,7 +126,6 @@ class MainActivity : AppCompatActivity() {
                             )
                         }
                     }
-
                     return true // Prevenir navegación
                 }
 
@@ -165,7 +146,7 @@ class MainActivity : AppCompatActivity() {
                         webView?.loadUrl(APP_URL)
                         webView?.postDelayed({
                             isExtractingProfile = true
-                            webView?.loadUrl(getHomeUrl())
+                            webView?.loadUrl(FB_HOME_URL)
                         }, 2000)
                     }
                 }
@@ -174,12 +155,18 @@ class MainActivity : AppCompatActivity() {
                     extractProfile()
                 }
 
+                // Inyectar checkboxes si estamos en modo agregar grupos
+                if (isAddingGroupsToList && url.contains("facebook.com/groups")) {
+                    injectCheckboxes()
+                }
+
                 if (isPublishing) handlePublishingStep(url)
             }
         }
 
         webView?.webChromeClient = WebChromeClient()
 
+        val prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
         if (prefs.getBoolean(KEY_LOGGED_IN, false)) {
             val name = prefs.getString(KEY_USER_NAME, "Usuario") ?: "Usuario"
             val photo = prefs.getString(KEY_USER_PHOTO, "") ?: ""
@@ -193,32 +180,16 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun getLoginUrl() = if (useDesktopFacebook) FB_LOGIN_DESKTOP else FB_LOGIN_MOBILE
-    private fun getHomeUrl() = if (useDesktopFacebook) FB_HOME_DESKTOP else FB_HOME_MOBILE
-    private fun getGroupsUrl() = if (useDesktopFacebook) FB_GROUPS_DESKTOP else FB_GROUPS_MOBILE
-
     private fun hasFacebookSession(): Boolean {
-        val mobileCookies = CookieManager.getInstance().getCookie("https://m.facebook.com") ?: ""
-        val desktopCookies = CookieManager.getInstance().getCookie("https://www.facebook.com") ?: ""
-        val allCookies = mobileCookies + ";" + desktopCookies
-        return allCookies.contains("c_user=") && allCookies.contains("xs=")
+        val cookies = CookieManager.getInstance().getCookie("https://www.facebook.com") ?: ""
+        return cookies.contains("c_user=") && cookies.contains("xs=")
     }
 
     private fun extractProfile() {
         webView?.postDelayed({
             val js = """
                 (function() {
-                    var result = { name: '', photo: '', isBlocked: false };
-                    var bodyText = document.body.innerText || '';
-                    
-                    if (bodyText.includes('navegador no es compatible') || 
-                        bodyText.includes('browser is not supported')) {
-                        result.isBlocked = true;
-                        result.name = 'BLOQUEADO';
-                        window.AndroidInterface.onProfileData(result.name, '', 'Facebook bloqueó WebView');
-                        return;
-                    }
-                    
+                    var result = { name: '', photo: '' };
                     function isBadName(t) {
                         if (!t) return true;
                         var l = t.toLowerCase();
@@ -226,7 +197,6 @@ class MainActivity : AppCompatActivity() {
                         if (l === 'inicio' || l === 'home' || l === 'facebook' || l === 'grupos' || l === 'groups') return true;
                         return false;
                     }
-                    
                     var links = document.querySelectorAll('a');
                     for (var i = 0; i < links.length; i++) {
                         var href = links[i].getAttribute('href') || '';
@@ -237,7 +207,6 @@ class MainActivity : AppCompatActivity() {
                             if (result.name && result.photo) break;
                         }
                     }
-                    
                     if (!result.name) {
                         var headings = document.querySelectorAll('h1, h2');
                         for (var i = 0; i < headings.length; i++) {
@@ -245,20 +214,82 @@ class MainActivity : AppCompatActivity() {
                             if (text.length > 2 && text.length < 50 && !isBadName(text)) { result.name = text; break; }
                         }
                     }
-                    
                     if (!result.photo) {
                         var imgs = document.querySelectorAll('img[src*="scontent"]');
                         for (var i = 0; i < imgs.length; i++) {
                             if (imgs[i].src.includes('p50x50') || imgs[i].src.includes('p100x100')) { result.photo = imgs[i].src; break; }
                         }
                     }
-                    
                     if (!result.name) result.name = 'Usuario Facebook';
                     window.AndroidInterface.onProfileData(result.name, result.photo, '');
                 })();
             """.trimIndent()
             webView?.evaluateJavascript(js, null)
         }, 3000)
+    }
+
+    private fun injectCheckboxes() {
+        val js = """
+            (function() {
+                // Buscar todos los enlaces de grupos
+                var links = document.querySelectorAll('a[href*="/groups/"]');
+                var added = 0;
+                
+                for (var i = 0; i < links.length; i++) {
+                    var href = links[i].getAttribute('href') || '';
+                    var match = href.match(/\/groups\/(\d+)/);
+                    if (match && !links[i].dataset.checkboxAdded) {
+                        var id = match[1];
+                        
+                        // Crear checkbox
+                        var checkbox = document.createElement('input');
+                        checkbox.type = 'checkbox';
+                        checkbox.className = 'zulri-group-checkbox';
+                        checkbox.dataset.groupId = id;
+                        checkbox.style.cssText = 'margin-right: 10px; transform: scale(1.5); cursor: pointer;';
+                        
+                        // Insertar antes del enlace
+                        links[i].parentElement.insertBefore(checkbox, links[i]);
+                        links[i].dataset.checkboxAdded = 'true';
+                        
+                        // Al hacer click en el checkbox, capturar grupo
+                        checkbox.addEventListener('click', function(e) {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            var groupId = this.dataset.groupId;
+                            var link = document.querySelector('a[href*="/groups/' + groupId + '"]');
+                            var name = link ? link.textContent.trim().split('\n')[0].trim() : 'Grupo ' + groupId;
+                            var url = 'https://www.facebook.com/groups/' + groupId + '/';
+                            
+                            if (this.checked) {
+                                window.AndroidInterface.onGroupCaptured(groupId, name, url);
+                            } else {
+                                window.AndroidInterface.onGroupRemoved(groupId);
+                            }
+                        });
+                        
+                        // Al hacer click en el enlace, también marcar checkbox
+                        links[i].addEventListener('click', function(e) {
+                            e.preventDefault();
+                            var cb = this.parentElement.querySelector('.zulri-group-checkbox');
+                            if (cb) {
+                                cb.checked = !cb.checked;
+                                cb.click();
+                            }
+                            return false;
+                        });
+                        
+                        added++;
+                    }
+                }
+                
+                return 'Checkboxes inyectados: ' + added;
+            })();
+        """.trimIndent()
+        
+        webView?.evaluateJavascript(js) { result ->
+            Log.d(TAG, "Inyección: $result")
+        }
     }
 
     private fun handlePublishingStep(url: String?) {
@@ -356,6 +387,7 @@ class MainActivity : AppCompatActivity() {
     private fun returnToApp() {
         isFacebookMode = false
         isExtractingProfile = false
+        isAddingGroupsToList = false
         loginHandled = false
         webView?.loadUrl(APP_URL)
     }
@@ -369,7 +401,7 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun loginFacebook() {
-            runOnUiThread { isFacebookMode = true; loginHandled = false; webView?.loadUrl(getLoginUrl()) }
+            runOnUiThread { isFacebookMode = true; loginHandled = false; webView?.loadUrl(FB_LOGIN_URL) }
         }
 
         @JavascriptInterface
@@ -389,25 +421,8 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun onProfileData(name: String, photo: String, debug: String) {
             runOnUiThread {
-                Log.d(TAG, "Perfil: $name, Debug: $debug")
+                Log.d(TAG, "Perfil: $name")
                 isExtractingProfile = false
-                
-                if (name == "BLOQUEADO" || debug.contains("bloqueó")) {
-                    if (!useDesktopFacebook) {
-                        Log.d(TAG, "Facebook bloqueó mobile, cambiando a desktop...")
-                        useDesktopFacebook = true
-                        getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
-                            .putBoolean(KEY_USE_DESKTOP, true).apply()
-                        webView?.settings?.userAgentString = DESKTOP_UA
-                        Toast.makeText(this@MainActivity, "Facebook bloqueó móvil. Usando desktop...", Toast.LENGTH_LONG).show()
-                        webView?.loadUrl(FB_HOME_DESKTOP)
-                        isExtractingProfile = true
-                        return@runOnUiThread
-                    } else {
-                        Toast.makeText(this@MainActivity, "Facebook bloquea WebViews.", Toast.LENGTH_LONG).show()
-                    }
-                }
-                
                 saveSession(name, photo)
                 webView?.loadUrl(APP_URL)
                 webView?.postDelayed({
@@ -420,16 +435,48 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun showFacebookGroups() {
             runOnUiThread {
-                Log.d(TAG, "Mostrando grupos de Facebook")
-                webView?.loadUrl(getGroupsUrl())
+                Log.d(TAG, "Mostrando grupos")
+                webView?.loadUrl(FB_GROUPS_URL)
+            }
+        }
+
+        @JavascriptInterface
+        fun showFacebookGroupsForList() {
+            runOnUiThread {
+                Log.d(TAG, "Mostrando grupos para lista")
+                isAddingGroupsToList = true
+                webView?.loadUrl(FB_GROUPS_URL)
             }
         }
 
         @JavascriptInterface
         fun hideFacebookGroups() {
             runOnUiThread {
-                Log.d(TAG, "Ocultando grupos de Facebook")
+                Log.d(TAG, "Ocultando grupos")
+                isAddingGroupsToList = false
                 webView?.loadUrl(APP_URL)
+            }
+        }
+
+        @JavascriptInterface
+        fun onGroupCaptured(id: String, name: String, url: String) {
+            runOnUiThread {
+                Log.d(TAG, "Grupo capturado: $id - $name")
+                webView?.evaluateJavascript(
+                    "window.appCallbacks && window.appCallbacks.onGroupCaptured('$id', '$name', '$url');",
+                    null
+                )
+            }
+        }
+
+        @JavascriptInterface
+        fun onGroupRemoved(id: String) {
+            runOnUiThread {
+                Log.d(TAG, "Grupo removido: $id")
+                webView?.evaluateJavascript(
+                    "window.appCallbacks && window.appCallbacks.onGroupRemoved('$id');",
+                    null
+                )
             }
         }
 
@@ -472,7 +519,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onBackPressed() {
         when {
-            isFacebookMode || isExtractingProfile -> returnToApp()
+            isFacebookMode || isExtractingProfile || isAddingGroupsToList -> returnToApp()
             webView?.canGoBack() == true -> webView?.goBack()
             else -> super.onBackPressed()
         }

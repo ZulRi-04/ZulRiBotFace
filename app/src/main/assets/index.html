@@ -9,7 +9,6 @@
 </head>
 <body>
 
-    <!-- PANTALLA DE LOGIN -->
     <div id="screen-login" class="screen active">
         <div class="login-container">
             <div class="logo-section">
@@ -19,12 +18,10 @@
                 <h1>ZulRi Bot Face</h1>
                 <p class="subtitle">Auto-publicador inteligente para Facebook</p>
             </div>
-
             <button class="btn-primary btn-facebook" id="btnLogin" onclick="startFacebookLogin()">
                 <i class="fab fa-facebook-f"></i>
                 Iniciar sesión con Facebook
             </button>
-
             <div class="feature-list">
                 <div class="feature-item"><i class="fas fa-users"></i><span>Publica en múltiples grupos</span></div>
                 <div class="feature-item"><i class="fas fa-clock"></i><span>Intervalos aleatorios seguros</span></div>
@@ -33,7 +30,6 @@
         </div>
     </div>
 
-    <!-- PANTALLA PRINCIPAL -->
     <div id="screen-main" class="screen">
         <div class="header">
             <div class="user-info">
@@ -44,15 +40,10 @@
                 </div>
             </div>
             <div class="header-actions">
-                <button class="btn-icon" onclick="backToApp()" title="Volver a la app">
-                    <i class="fas fa-home"></i>
-                </button>
-                <button class="btn-icon" onclick="logout()" title="Cerrar sesión">
-                    <i class="fas fa-sign-out-alt"></i>
-                </button>
+                <button class="btn-icon" onclick="backToApp()" title="Volver"><i class="fas fa-home"></i></button>
+                <button class="btn-icon" onclick="logout()" title="Salir"><i class="fas fa-sign-out-alt"></i></button>
             </div>
         </div>
-
         <div class="menu-grid">
             <div class="menu-card" onclick="showScreen('screen-publish')">
                 <div class="card-icon publish"><i class="fas fa-paper-plane"></i></div>
@@ -60,11 +51,11 @@
             </div>
             <div class="menu-card" onclick="showScreen('screen-groups')">
                 <div class="card-icon groups"><i class="fas fa-users"></i></div>
-                <h3>Mis Grupos</h3><p>Ver grupos de Facebook</p>
+                <h3>Mis Grupos</h3><p>Ver todos tus grupos</p>
             </div>
             <div class="menu-card" onclick="showScreen('screen-lists')">
                 <div class="card-icon lists"><i class="fas fa-list"></i></div>
-                <h3>Listas</h3><p>Gestionar listas de grupos</p>
+                <h3>Listas</h3><p>Gestionar listas</p>
             </div>
             <div class="menu-card" onclick="showScreen('screen-templates')">
                 <div class="card-icon templates"><i class="fas fa-file-alt"></i></div>
@@ -85,19 +76,18 @@
         </div>
     </div>
 
-    <!-- PANTALLA MIS GRUPOS (WebView de Facebook) -->
     <div id="screen-groups" class="screen">
         <div class="screen-header">
             <button class="btn-back" onclick="showScreen('screen-main')"><i class="fas fa-arrow-left"></i></button>
             <h2>Mis Grupos</h2>
         </div>
         <div class="content">
-            <p class="hint"><i class="fas fa-info-circle"></i> Aquí puedes ver todos tus grupos de Facebook. Para agregar grupos a una lista, ve a "Listas" y crea una nueva.</p>
-            <button class="btn-primary" onclick="showFacebookGroups()"><i class="fas fa-sync-alt"></i> Ver grupos de Facebook</button>
+            <p class="hint"><i class="fas fa-info-circle"></i> Tus grupos de Facebook se muestran aquí. Una vez logueado, siempre estarán visibles.</p>
+            <button class="btn-primary" onclick="showFacebookGroups()"><i class="fas fa-sync-alt"></i> Cargar/Actualizar grupos</button>
+            <div id="groupsWebViewContainer" style="width: 100%; height: 60vh; margin-top: 20px; border-radius: 12px; overflow: hidden; background: white;"></div>
         </div>
     </div>
 
-    <!-- PANTALLA LISTAS -->
     <div id="screen-lists" class="screen">
         <div class="screen-header">
             <button class="btn-back" onclick="showScreen('screen-main')"><i class="fas fa-arrow-left"></i></button>
@@ -111,20 +101,17 @@
                     <button class="btn-secondary" onclick="createList()"><i class="fas fa-plus"></i></button>
                 </div>
             </div>
-            
             <div id="listsContainer" class="lists-container"></div>
-            
-            <!-- Sección para agregar grupos a una lista -->
-            <div id="addGroupsSection" style="display: none; margin-top: 20px;">
-                <h3 style="margin-bottom: 15px; font-size: 16px;">Agregando a: <span id="currentListName"></span></h3>
-                <p class="hint"><i class="fas fa-hand-pointer"></i> Toca un grupo para agregarlo a la lista. No navegarás al grupo.</p>
+            <div id="editListSection" style="display: none; margin-top: 20px;">
+                <h3 style="margin-bottom: 15px;">Editando: <span id="editingListName"></span></h3>
+                <p class="hint"><i class="fas fa-hand-pointer"></i> Toca un grupo o marca el checkbox para agregarlo a la lista.</p>
                 <button class="btn-primary" onclick="showFacebookGroupsForList()"><i class="fas fa-users"></i> Ver y agregar grupos</button>
-                <button class="btn-secondary" onclick="finishAddingGroups()" style="margin-top: 10px;"><i class="fas fa-check"></i> Terminar</button>
+                <button class="btn-secondary" onclick="finishEditingList()" style="margin-top: 10px;"><i class="fas fa-check"></i> Terminar</button>
+                <div id="listGroupsContainer" style="margin-top: 15px;"></div>
             </div>
         </div>
     </div>
 
-    <!-- PANTALLA DE NUEVA PUBLICACIÓN -->
     <div id="screen-publish" class="screen">
         <div class="screen-header">
             <button class="btn-back" onclick="showScreen('screen-main')"><i class="fas fa-arrow-left"></i></button>
@@ -136,10 +123,8 @@
                 <textarea id="publishText" placeholder="¿Qué quieres publicar?" rows="5"></textarea>
             </div>
             <div class="input-group">
-                <label>Seleccionar lista de grupos</label>
-                <select id="groupList">
-                    <option value="">-- Selecciona una lista --</option>
-                </select>
+                <label>Seleccionar lista</label>
+                <select id="groupList"><option value="">-- Selecciona --</option></select>
             </div>
             <div class="input-group">
                 <label>Adjuntar archivos</label>
@@ -150,21 +135,19 @@
         </div>
     </div>
 
-    <!-- PANTALLA DE PLANTILLAS -->
     <div id="screen-templates" class="screen">
         <div class="screen-header">
             <button class="btn-back" onclick="showScreen('screen-main')"><i class="fas fa-arrow-left"></i></button>
             <h2>Plantillas</h2>
         </div>
         <div class="content">
-            <div class="input-group"><label>Nombre</label><input type="text" id="templateName" placeholder="Ej: Venta de productos"></div>
-            <div class="input-group"><label>Texto</label><textarea id="templateText" rows="5" placeholder="Escribe el mensaje..."></textarea></div>
-            <button class="btn-primary" onclick="saveTemplate()"><i class="fas fa-save"></i> Guardar plantilla</button>
+            <div class="input-group"><label>Nombre</label><input type="text" id="templateName" placeholder="Ej: Venta"></div>
+            <div class="input-group"><label>Texto</label><textarea id="templateText" rows="5"></textarea></div>
+            <button class="btn-primary" onclick="saveTemplate()"><i class="fas fa-save"></i> Guardar</button>
             <div id="templatesList" class="templates-list"></div>
         </div>
     </div>
 
-    <!-- PANTALLA DE HISTORIAL -->
     <div id="screen-history" class="screen">
         <div class="screen-header">
             <button class="btn-back" onclick="showScreen('screen-main')"><i class="fas fa-arrow-left"></i></button>
@@ -174,7 +157,6 @@
         <div class="content"><div id="historyList" class="history-list"></div></div>
     </div>
 
-    <!-- PANTALLA DE PROGRAMACIÓN -->
     <div id="screen-schedule" class="screen">
         <div class="screen-header">
             <button class="btn-back" onclick="showScreen('screen-main')"><i class="fas fa-arrow-left"></i></button>
@@ -183,13 +165,12 @@
         <div class="content">
             <div class="input-group"><label>Fecha y hora</label><input type="datetime-local" id="scheduleDateTime"></div>
             <div class="input-group"><label>Texto</label><textarea id="scheduleText" rows="4"></textarea></div>
-            <div class="input-group"><label>Lista de grupos</label><select id="scheduleGroupList"><option value="">-- Selecciona --</option></select></div>
+            <div class="input-group"><label>Lista</label><select id="scheduleGroupList"><option value="">-- Selecciona --</option></select></div>
             <button class="btn-primary" onclick="schedulePublish()"><i class="fas fa-calendar-check"></i> Programar</button>
             <div id="scheduledList" class="scheduled-list"></div>
         </div>
     </div>
 
-    <!-- PANTALLA DE CONFIGURACIÓN -->
     <div id="screen-settings" class="screen">
         <div class="screen-header">
             <button class="btn-back" onclick="showScreen('screen-main')"><i class="fas fa-arrow-left"></i></button>
@@ -198,43 +179,14 @@
         <div class="content">
             <div class="settings-section">
                 <h3><i class="fas fa-clock"></i> Intervalos</h3>
-                <div class="input-group">
-                    <label>Intervalo corto (segundos)</label>
-                    <div class="range-inputs">
-                        <input type="number" id="intervalMin" value="5">
-                        <span>a</span>
-                        <input type="number" id="intervalMax" value="20">
-                    </div>
-                </div>
-                <div class="input-group">
-                    <label>Pausa larga después de X grupos</label>
-                    <input type="number" id="pauseAfterGroups" value="10">
-                </div>
-                <div class="input-group">
-                    <label>Duración de pausa (minutos)</label>
-                    <div class="range-inputs">
-                        <input type="number" id="pauseMin" value="10">
-                        <span>a</span>
-                        <input type="number" id="pauseMax" value="30">
-                    </div>
-                </div>
-            </div>
-            <div class="settings-section">
-                <h3><i class="fas fa-mobile-alt"></i> Modo de trabajo</h3>
-                <div class="toggle-option">
-                    <div><strong>Segundo plano</strong><p>Trabajar con pantalla apagada</p></div>
-                    <label class="switch"><input type="checkbox" id="backgroundMode"><span class="slider"></span></label>
-                </div>
-                <div class="toggle-option">
-                    <div><strong>Pantalla encendida</strong><p>Más seguro</p></div>
-                    <label class="switch"><input type="checkbox" id="keepScreenOn" checked><span class="slider"></span></label>
-                </div>
+                <div class="input-group"><label>Intervalo (segundos)</label><div class="range-inputs"><input type="number" id="intervalMin" value="5"><span>a</span><input type="number" id="intervalMax" value="20"></div></div>
+                <div class="input-group"><label>Pausa larga cada X grupos</label><input type="number" id="pauseAfterGroups" value="10"></div>
+                <div class="input-group"><label>Duración pausa (min)</label><div class="range-inputs"><input type="number" id="pauseMin" value="10"><span>a</span><input type="number" id="pauseMax" value="30"></div></div>
             </div>
             <button class="btn-primary" onclick="saveSettings()"><i class="fas fa-save"></i> Guardar</button>
         </div>
     </div>
 
-    <!-- MODAL DE PROGRESO -->
     <div id="progressModal" class="modal">
         <div class="modal-content">
             <h3><i class="fas fa-rocket"></i> Publicando...</h3>
@@ -245,11 +197,10 @@
         </div>
     </div>
 
-    <!-- MODAL DE CAPTCHA -->
     <div id="captchaModal" class="modal">
         <div class="modal-content warning">
-            <h3><i class="fas fa-exclamation-triangle"></i> Verificación requerida</h3>
-            <p>Facebook pide verificación. Resuélvela manualmente y vuelve.</p>
+            <h3><i class="fas fa-exclamation-triangle"></i> Verificación</h3>
+            <p>Facebook pide verificación. Resuélvela y vuelve.</p>
             <button class="btn-primary" onclick="captchaResolved()"><i class="fas fa-check"></i> Ya resolví</button>
         </div>
     </div>
