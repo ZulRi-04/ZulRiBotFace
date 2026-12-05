@@ -59,7 +59,7 @@ class MainActivity : AppCompatActivity() {
             useWideViewPort = true
             databaseEnabled = true
             setSupportMultipleWindows(false)
-            userAgentString = "Mozilla/5.0 (Linux; Android 10; SM-G960F) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
+            userAgentString = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
         }
 
         CookieManager.getInstance().setAcceptCookie(true)
@@ -70,7 +70,7 @@ class MainActivity : AppCompatActivity() {
         webView?.webViewClient = object : WebViewClient() {
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
-                Log.d(TAG, "Página: $url")
+                Log.d(TAG, "=== Página cargada: $url ===")
 
                 if (isFacebookMode && url != null) handleFacebookPage(url)
                 if (isExtractingGroups && url != null && url.contains("facebook.com")) extractGroups()
@@ -104,99 +104,172 @@ class MainActivity : AppCompatActivity() {
         if (!hasFacebookSession()) return
 
         isFacebookMode = false
-        Log.d(TAG, "Login confirmado")
-
-        // Extraer nombre y foto del usuario
+        Log.d(TAG, "✓ Login confirmado por cookies")
         extractUserProfile()
     }
 
     private fun extractUserProfile() {
+        Log.d(TAG, "Extrayendo perfil de usuario...")
+        
         val js = """
             (function() {
-                var name = '';
-                var photo = '';
+                var result = { name: '', photo: '', debug: '' };
                 try {
-                    // Intentar múltiples selectores para el nombre
-                    var nameSelectors = [
-                        'header h1 span',
-                        '[data-pagelet="ProfileTilesFeed_0"] a span',
-                        '[href*="/profile.php"] span',
-                        'span[dir="auto"]',
-                        '.userEntityName'
-                    ];
-                    for (var i = 0; i < nameSelectors.length; i++) {
-                        var el = document.querySelector(nameSelectors[i]);
-                        if (el && el.textContent && el.textContent.trim().length > 1) {
-                            name = el.textContent.trim();
+                    // Método 1: Buscar en el header de la página de perfil
+                    var headerLinks = document.querySelectorAll('a[href*="/profile.php"], a[href*="/me"]');
+                    for (var i = 0; i < headerLinks.length; i++) {
+                        var img = headerLinks[i].querySelector('img');
+                        if (img && img.src) {
+                            result.photo = img.src;
+                            result.debug += 'Foto desde header link. ';
                             break;
                         }
                     }
-                    // Foto de perfil
-                    var photoSelectors = [
-                        'img[alt*="profile" i]',
-                        'img[alt*="Perfil" i]',
-                        '[data-imgperflogname="profilepicture"] img',
-                        'header img'
-                    ];
-                    for (var i = 0; i < photoSelectors.length; i++) {
-                        var el = document.querySelector(photoSelectors[i]);
-                        if (el && el.src) {
-                            photo = el.src;
-                            break;
+                    
+                    // Método 2: Buscar imagen con alt que contenga el nombre
+                    if (!result.photo) {
+                        var allImgs = document.querySelectorAll('img');
+                        for (var i = 0; i < allImgs.length; i++) {
+                            var alt = allImgs[i].getAttribute('alt') || '';
+                            if (alt.includes('profile') || alt.includes('Perfil') || alt.includes('foto de perfil')) {
+                                result.photo = allImgs[i].src;
+                                result.debug += 'Foto desde alt. ';
+                                break;
+                            }
                         }
                     }
-                } catch(e) {}
-                window.AndroidInterface.onUserProfileExtracted(name || 'Usuario Facebook', photo);
+                    
+                    // Método 3: Buscar por data attributes
+                    if (!result.photo) {
+                        var dataImg = document.querySelector('[data-imgperflogname="profilepicture"] img, [data-testid="profile_picture"] img');
+                        if (dataImg && dataImg.src) {
+                            result.photo = dataImg.src;
+                            result.debug += 'Foto desde data attribute. ';
+                        }
+                    }
+                    
+                    // Extraer nombre
+                    // Método 1: Del título de la página
+                    if (document.title && !document.title.includes('Facebook')) {
+                        result.name = document.title.split(' - ')[0].trim();
+                        result.debug += 'Nombre del título. ';
+                    }
+                    
+                    // Método 2: De enlaces al perfil
+                    if (!result.name) {
+                        var profileLinks = document.querySelectorAll('a[href*="profile.php?id="]');
+                        for (var i = 0; i < profileLinks.length; i++) {
+                            var text = profileLinks[i].textContent.trim();
+                            if (text && text.length > 2 && text.length < 50) {
+                                result.name = text;
+                                result.debug += 'Nombre de enlace perfil. ';
+                                break;
+                            }
+                        }
+                    }
+                    
+                    // Método 3: Del contenido de la página
+                    if (!result.name) {
+                        var nameElements = document.querySelectorAll('h1, h2, strong');
+                        for (var i = 0; i < nameElements.length; i++) {
+                            var text = nameElements[i].textContent.trim();
+                            if (text && text.length > 2 && text.length < 50 && !text.includes('Facebook')) {
+                                result.name = text;
+                                result.debug += 'Nombre de h1/h2/strong. ';
+                                break;
+                            }
+                        }
+                    }
+                    
+                    if (!result.name) result.name = 'Usuario Facebook';
+                    if (!result.photo) result.debug += 'No se encontró foto. ';
+                    
+                } catch(e) {
+                    result.debug += 'Error: ' + e.message;
+                }
+                
+                window.AndroidInterface.onUserProfileExtracted(result.name, result.photo, result.debug);
             })();
         """.trimIndent()
 
         webView?.postDelayed({
             webView?.evaluateJavascript(js, null)
-        }, 2000)
+        }, 3000)
     }
 
     private fun extractGroups() {
         isExtractingGroups = false
+        Log.d(TAG, "Extrayendo grupos...")
+        
         val js = """
             (function() {
+                var result = { groups: [], debug: '', html: '' };
                 try {
-                    var groups = [];
-                    var seen = {};
-                    // Método 1: enlaces con /groups/ID
+                    // Guardar fragmento del HTML para debug
+                    result.html = document.body.innerHTML.substring(0, 500);
+                    
+                    // Método 1: Enlaces con /groups/ID
                     var links = document.querySelectorAll('a[href*="/groups/"]');
+                    result.debug += 'Links encontrados: ' + links.length + '. ';
+                    
                     for (var i = 0; i < links.length; i++) {
                         var href = links[i].getAttribute('href') || '';
                         var match = href.match(/\/groups\/(\d+)/);
                         if (match) {
                             var id = match[1];
                             var text = (links[i].innerText || '').trim().split('\n')[0].trim();
-                            if (text && text.length > 2 && text.length < 100 && !seen[id]) {
-                                seen[id] = true;
-                                groups.push({ id: id, name: text });
+                            if (text && text.length > 2 && text.length < 100) {
+                                result.groups.push({ id: id, name: text });
                             }
                         }
                     }
-                    // Método 2: elementos de lista
-                    if (groups.length === 0) {
-                        var items = document.querySelectorAll('div[role="listitem"], [data-visualcompletion="ignore-dynamic"]');
-                        for (var i = 0; i < items.length; i++) {
-                            var nameEl = items[i].querySelector('span[dir="auto"], div[dir="auto"], strong');
+                    
+                    // Método 2: Elementos con role="listitem"
+                    if (result.groups.length === 0) {
+                        var listItems = document.querySelectorAll('[role="listitem"]');
+                        result.debug += 'List items: ' + listItems.length + '. ';
+                        
+                        for (var i = 0; i < listItems.length; i++) {
+                            var nameEl = listItems[i].querySelector('span, strong, div');
                             if (nameEl && nameEl.textContent) {
                                 var name = nameEl.textContent.trim();
-                                if (name && name.length > 2 && !seen[name]) {
-                                    seen[name] = true;
-                                    groups.push({ id: 'g' + i, name: name });
+                                if (name && name.length > 2 && name.length < 100) {
+                                    result.groups.push({ id: 'g' + i, name: name });
                                 }
                             }
                         }
                     }
-                    window.AndroidInterface.onGroupsExtracted(JSON.stringify(groups));
+                    
+                    // Método 3: Buscar cualquier elemento que parezca un grupo
+                    if (result.groups.length === 0) {
+                        var allElements = document.querySelectorAll('div, span, a');
+                        result.debug += 'Total elementos: ' + allElements.length + '. ';
+                        
+                        for (var i = 0; i < Math.min(allElements.length, 1000); i++) {
+                            var el = allElements[i];
+                            var text = (el.textContent || '').trim();
+                            var href = el.getAttribute('href') || '';
+                            
+                            if (href.includes('/groups/') && text.length > 2 && text.length < 100) {
+                                var match = href.match(/\/groups\/(\d+)/);
+                                if (match) {
+                                    result.groups.push({ id: match[1], name: text });
+                                }
+                            }
+                        }
+                    }
+                    
+                    result.debug += 'Grupos encontrados: ' + result.groups.length + '. ';
+                    
                 } catch(e) {
-                    window.AndroidInterface.onGroupsExtracted('[]');
+                    result.debug += 'Error: ' + e.message;
                 }
+                
+                window.AndroidInterface.onGroupsExtracted(JSON.stringify(result.groups), result.debug, result.html);
             })();
         """.trimIndent()
-        webView?.postDelayed({ webView?.evaluateJavascript(js, null) }, 4000)
+        
+        webView?.postDelayed({ webView?.evaluateJavascript(js, null) }, 5000)
     }
 
     private fun handlePublishingStep(url: String?) {
@@ -210,12 +283,10 @@ class MainActivity : AppCompatActivity() {
         val groupName = currentGroup.getString("name")
 
         if (url == null || !url.contains(groupId)) {
-            // Navegar al grupo
             webView?.loadUrl("https://www.facebook.com/groups/$groupId/")
             return
         }
 
-        // Ya estamos en el grupo, intentar publicar
         publishToCurrentGroup(groupId, groupName)
     }
 
@@ -223,10 +294,8 @@ class MainActivity : AppCompatActivity() {
         val js = """
             (function() {
                 try {
-                    // Buscar el textarea de crear publicación
                     var textarea = document.querySelector('textarea[placeholder*="public"], textarea[placeholder*="Write"], textarea[aria-label*="public"], div[contenteditable="true"][role="textbox"]');
                     if (!textarea) {
-                        // Intentar hacer click en "Crear publicación"
                         var buttons = document.querySelectorAll('div[role="button"], span, a');
                         for (var i = 0; i < buttons.length; i++) {
                             var text = (buttons[i].innerText || '').toLowerCase();
@@ -242,7 +311,6 @@ class MainActivity : AppCompatActivity() {
                     textarea.dispatchEvent(new Event('input', { bubbles: true }));
                     textarea.dispatchEvent(new Event('change', { bubbles: true }));
                     
-                    // Buscar botón Publicar
                     setTimeout(function() {
                         var pubButtons = document.querySelectorAll('div[role="button"], button, span');
                         for (var i = 0; i < pubButtons.length; i++) {
@@ -262,7 +330,7 @@ class MainActivity : AppCompatActivity() {
 
         webView?.postDelayed({
             webView?.evaluateJavascript(js) { result ->
-                Log.d(TAG, "Resultado publicación en $groupName: $result")
+                Log.d(TAG, "Publicación en $groupName: $result")
                 if (result != null && (result.contains("PUBLISHED") || result.contains("TEXT_ENTERED"))) {
                     publishSuccess++
                     notifyProgress(publishIndex + 1, publishQueue.length(), groupName, true)
@@ -272,7 +340,6 @@ class MainActivity : AppCompatActivity() {
                 }
                 publishIndex++
 
-                // Verificar si toca pausa larga
                 if (publishIndex > 0 && publishIndex % pauseAfterGroups == 0 && publishIndex < publishQueue.length()) {
                     scheduleLongPause()
                 } else if (publishIndex < publishQueue.length()) {
@@ -286,7 +353,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun scheduleNextPublish() {
         val delay = ((intervalMin + Math.random() * (intervalMax - intervalMin)) * 1000).toLong()
-        Log.d(TAG, "Siguiente publicación en ${delay}ms")
+        Log.d(TAG, "Siguiente en ${delay}ms")
         webView?.postDelayed({
             if (isPublishing) handlePublishingStep(webView?.url)
         }, delay)
@@ -295,7 +362,7 @@ class MainActivity : AppCompatActivity() {
     private fun scheduleLongPause() {
         val minutes = (pauseMin + Math.random() * (pauseMax - pauseMin)).toInt()
         val delay = (minutes * 60 * 1000).toLong()
-        Log.d(TAG, "Pausa larga de $minutes minutos")
+        Log.d(TAG, "Pausa de $minutes min")
         notifyLongPause(minutes)
         webView?.postDelayed({
             if (isPublishing) handlePublishingStep(webView?.url)
@@ -306,7 +373,7 @@ class MainActivity : AppCompatActivity() {
         isPublishing = false
         webView?.evaluateJavascript(
             "window.appCallbacks && window.appCallbacks.onPublishComplete($publishSuccess, $publishFail);", null)
-        Toast.makeText(this, "Publicación completada: $publishSuccess éxitos, $publishFail fallos", Toast.LENGTH_LONG).show()
+        Toast.makeText(this, "Completado: $publishSuccess éxitos, $publishFail fallos", Toast.LENGTH_LONG).show()
     }
 
     private fun notifyProgress(current: Int, total: Int, groupName: String, success: Boolean) {
@@ -348,9 +415,9 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
-        fun onUserProfileExtracted(name: String, photo: String) {
+        fun onUserProfileExtracted(name: String, photo: String, debug: String) {
             runOnUiThread {
-                Log.d(TAG, "Usuario: $name, Foto: $photo")
+                Log.d(TAG, "Perfil - Nombre: $name, Foto: $photo, Debug: $debug")
                 val prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
                 prefs.edit()
                     .putBoolean(KEY_LOGGED_IN, true)
@@ -372,8 +439,10 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
-        fun onGroupsExtracted(json: String) {
+        fun onGroupsExtracted(json: String, debug: String, html: String) {
             runOnUiThread {
+                Log.d(TAG, "Grupos - Debug: $debug")
+                Log.d(TAG, "HTML fragment: $html")
                 try {
                     val arr = JSONArray(json)
                     val enriched = JSONArray()
@@ -382,7 +451,7 @@ class MainActivity : AppCompatActivity() {
                     }
                     webView?.evaluateJavascript(
                         "window.appCallbacks && window.appCallbacks.onGroupsLoaded(${enriched.toString()});", null)
-                    Toast.makeText(this@MainActivity, "✓ ${arr.length()} grupos encontrados", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this@MainActivity, "${arr.length()} grupos encontrados", Toast.LENGTH_LONG).show()
                 } catch (e: Exception) {
                     webView?.evaluateJavascript("window.appCallbacks && window.appCallbacks.onGroupsLoaded([]);", null)
                 }
@@ -410,7 +479,7 @@ class MainActivity : AppCompatActivity() {
                         "window.appCallbacks && window.appCallbacks.onPublishStart(${publishQueue.length()});", null)
                     handlePublishingStep(webView?.url)
                 } catch (e: Exception) {
-                    Log.e(TAG, "Error al iniciar publicación", e)
+                    Log.e(TAG, "Error inicio publicación", e)
                 }
             }
         }
