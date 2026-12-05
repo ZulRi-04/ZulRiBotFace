@@ -9,6 +9,7 @@ import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
@@ -34,19 +35,26 @@ class MainActivity : AppCompatActivity() {
     private var intervalMax = 20
     private var pauseMin = 10
     private var pauseMax = 30
+    private var useDesktopFacebook = false
 
     private val TAG = "ZulRiBotFace"
     private val PREFS_NAME = "ZulRiBotFacePrefs"
     private val KEY_LOGGED_IN = "isLoggedIn"
     private val KEY_USER_NAME = "userName"
     private val KEY_USER_PHOTO = "userPhoto"
+    private val KEY_USE_DESKTOP = "useDesktop"
 
     private val APP_URL = "file:///android_asset/index.html"
-    private val FB_LOGIN_URL = "https://m.facebook.com/login/"
-    private val FB_PROFILE_URL = "https://m.facebook.com/me"
-    private val FB_GROUPS_URL = "https://m.facebook.com/groups/?category=memberships"
+    private val FB_LOGIN_MOBILE = "https://m.facebook.com/login/"
+    private val FB_LOGIN_DESKTOP = "https://www.facebook.com/login/"
+    private val FB_PROFILE_MOBILE = "https://m.facebook.com/me"
+    private val FB_PROFILE_DESKTOP = "https://www.facebook.com/me"
+    private val FB_GROUPS_MOBILE = "https://m.facebook.com/groups/?category=memberships"
+    private val FB_GROUPS_DESKTOP = "https://www.facebook.com/groups/?category=memberships"
 
-    private val MOBILE_UA = "Mozilla/5.0 (Linux; Android 13; SM-G991B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
+    // User-Agent más realista (Chrome 120 en Pixel 7)
+    private val MOBILE_UA = "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.6099.144 Mobile Safari/537.36"
+    private val DESKTOP_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -55,6 +63,11 @@ class MainActivity : AppCompatActivity() {
 
         webView = WebView(this)
         setContentView(webView)
+
+        val prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+        useDesktopFacebook = prefs.getBoolean(KEY_USE_DESKTOP, false)
+
+        val currentUA = if (useDesktopFacebook) DESKTOP_UA else MOBILE_UA
 
         webView?.settings?.apply {
             javaScriptEnabled = true
@@ -65,9 +78,11 @@ class MainActivity : AppCompatActivity() {
             loadWithOverviewMode = true
             useWideViewPort = true
             setSupportMultipleWindows(false)
-            userAgentString = MOBILE_UA
+            userAgentString = currentUA
             saveFormData = true
-            cacheMode = android.webkit.WebSettings.LOAD_DEFAULT
+            cacheMode = WebSettings.LOAD_DEFAULT
+            mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+            mediaPlaybackRequiresUserGesture = false
         }
 
         val cookieManager = CookieManager.getInstance()
@@ -80,10 +95,10 @@ class MainActivity : AppCompatActivity() {
             
             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                 val url = request?.url?.toString() ?: return false
-                Log.d(TAG, "Interceptando URL: $url")
+                Log.d(TAG, "Interceptando: $url")
                 
                 if (url.startsWith("intent://") && url.contains("com.facebook.katana")) {
-                    Log.d(TAG, "Bloqueando intent de Facebook app")
+                    Log.d(TAG, "Bloqueando intent Facebook")
                     return true
                 }
                 
@@ -105,7 +120,7 @@ class MainActivity : AppCompatActivity() {
                     handleFacebookLogin(url)
                 }
 
-                if (isExtractingProfile && url.contains("facebook.com/me")) {
+                if (isExtractingProfile && (url.contains("facebook.com/me") || url.contains("facebook.com/profile"))) {
                     extractProfileData()
                 }
 
@@ -119,13 +134,12 @@ class MainActivity : AppCompatActivity() {
 
         webView?.webChromeClient = WebChromeClient()
 
-        val prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
         val isLoggedIn = prefs.getBoolean(KEY_LOGGED_IN, false)
 
         if (isLoggedIn) {
             val name = prefs.getString(KEY_USER_NAME, "Usuario") ?: "Usuario"
             val photo = prefs.getString(KEY_USER_PHOTO, "") ?: ""
-            Log.d(TAG, "Sesión cargada: $name")
+            Log.d(TAG, "Sesión cargada: $name (desktop=$useDesktopFacebook)")
             
             webView?.loadUrl(APP_URL)
             webView?.postDelayed({
@@ -137,13 +151,19 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun getLoginUrl(): String = if (useDesktopFacebook) FB_LOGIN_DESKTOP else FB_LOGIN_MOBILE
+    private fun getProfileUrl(): String = if (useDesktopFacebook) FB_PROFILE_DESKTOP else FB_PROFILE_MOBILE
+    private fun getGroupsUrl(): String = if (useDesktopFacebook) FB_GROUPS_DESKTOP else FB_GROUPS_MOBILE
+
     private fun hasFacebookSession(): Boolean {
-        val cookies = CookieManager.getInstance().getCookie("https://m.facebook.com") ?: ""
-        return cookies.contains("c_user=") && cookies.contains("xs=")
+        val mobileCookies = CookieManager.getInstance().getCookie("https://m.facebook.com") ?: ""
+        val desktopCookies = CookieManager.getInstance().getCookie("https://www.facebook.com") ?: ""
+        val allCookies = mobileCookies + ";" + desktopCookies
+        return allCookies.contains("c_user=") && allCookies.contains("xs=")
     }
 
     private fun handleFacebookLogin(url: String) {
-        if (url.contains("login") || url.contains("checkpoint")) return
+        if (url.contains("login") || url.contains("checkpoint") || url.contains("save-device")) return
         if (!hasFacebookSession()) return
 
         Log.d(TAG, "✓ Login confirmado")
@@ -151,29 +171,79 @@ class MainActivity : AppCompatActivity() {
         isFacebookMode = false
         isExtractingProfile = true
         
-        webView?.loadUrl(FB_PROFILE_URL)
+        webView?.loadUrl(getProfileUrl())
     }
 
     private fun extractProfileData() {
-        Log.d(TAG, "Extrayendo datos del perfil...")
+        Log.d(TAG, "Extrayendo perfil (desktop=$useDesktopFacebook)...")
         
         webView?.postDelayed({
             val js = """
                 (function() {
-                    var result = { name: '', photo: '', debug: '' };
+                    var result = { name: '', photo: '', debug: '', isBlocked: false };
                     try {
-                        var nameSelectors = [
-                            'h1', 'h2', '[data-sigil="profile-name"]', 'header h2',
-                            'div[role="main"] h2', 'a[href*="/me/"] span', 'strong'
+                        // Detectar si Facebook bloqueó el acceso
+                        var bodyText = document.body.innerText || '';
+                        if (bodyText.includes('navegador no es compatible') || 
+                            bodyText.includes('browser is not supported') ||
+                            bodyText.includes('no es compatible')) {
+                            result.isBlocked = true;
+                            result.debug = 'Facebook bloqueó WebView';
+                            window.AndroidInterface.onProfileData('', '', result.debug);
+                            return;
+                        }
+                        
+                        // Lista de textos a filtrar (NO son nombres reales)
+                        var blockedNames = [
+                            'Inicio', 'Home', 'Facebook', 'Menu', 'Menú', 'Buscar', 'Search',
+                            'Watch', 'Videos', 'Marketplace', 'Grupos', 'Groups', 'Gaming',
+                            'Notificaciones', 'Notifications', 'Messenger', 'Más', 'More',
+                            'Biografía', 'About', 'Acerca de', 'Amigos', 'Friends', 'Fotos',
+                            'Photos', 'Publicaciones', 'Posts', 'Información', 'Info',
+                            'ZulRi', 'Bot', 'Face', 'Perfil', 'Profile',
+                            'Este navegador no es compatible', 'This browser is not supported',
+                            'Actualiza tu navegador', 'Update your browser',
+                            'Configuración', 'Settings', 'Privacidad', 'Privacy',
+                            'Ayuda', 'Help', 'Cerrar sesión', 'Log Out', 'Log out',
+                            'Crear', 'Create', 'Qué estás pensando', "What's on your mind"
                         ];
+                        
+                        function isValidName(text) {
+                            if (!text || text.length < 2 || text.length > 50) return false;
+                            if (/^\d+$/.test(text)) return false;
+                            var lower = text.toLowerCase();
+                            for (var i = 0; i < blockedNames.length; i++) {
+                                if (lower === blockedNames[i].toLowerCase()) return false;
+                            }
+                            return true;
+                        }
+                        
+                        // Método 1: Buscar nombre en elementos específicos
+                        var nameSelectors;
+                        if (${useDesktopFacebook}) {
+                            nameSelectors = [
+                                'h1', 'h2',
+                                '[data-pagelet="ProfileTile"] h1',
+                                '[data-pagelet="ProfileTile"] h2',
+                                'header h1', 'header h2',
+                                '#profile-tile h1', '#profile-tile h2',
+                                'a[href*="/me/"] span', 'a[href*="/me/"] strong',
+                                'strong', '[data-sigil="profile-name"]'
+                            ];
+                        } else {
+                            nameSelectors = [
+                                'h1', 'h2',
+                                '[data-sigil="profile-name"]',
+                                'header h2', 'div[role="main"] h2',
+                                'a[href*="/me/"] span', 'strong'
+                            ];
+                        }
                         
                         for (var i = 0; i < nameSelectors.length; i++) {
                             var elements = document.querySelectorAll(nameSelectors[i]);
                             for (var j = 0; j < elements.length; j++) {
                                 var text = elements[j].textContent.trim();
-                                if (text && text.length > 2 && text.length < 50 && 
-                                    !text.match(/^(Inicio|Home|Facebook|Menu|Menú|Buscar|Search|Watch|Videos|Marketplace|Grupos|Groups|Gaming|Notificaciones|Notifications|Messenger|Watch|Gaming|Menu|Más|More|Biografía|About|Acerca de|Amigos|Friends|Fotos|Photos|Publicaciones|Posts|Información|Info|ZulRi|Bot|Face|Perfil|Profile)$/i) &&
-                                    !text.match(/^\d+$/)) {
+                                if (isValidName(text)) {
                                     result.name = text;
                                     result.debug += 'Nombre en: ' + nameSelectors[i] + '. ';
                                     break;
@@ -182,22 +252,29 @@ class MainActivity : AppCompatActivity() {
                             if (result.name) break;
                         }
                         
+                        // Método 2: Del título
                         if (!result.name && document.title) {
                             var title = document.title.trim();
                             var titleParts = title.split(' - ');
                             if (titleParts.length > 1) {
                                 var potentialName = titleParts[0].trim();
-                                if (potentialName && potentialName !== 'Facebook' && potentialName.length > 2 && potentialName.length < 50) {
+                                if (isValidName(potentialName)) {
                                     result.name = potentialName;
                                     result.debug += 'Nombre del título. ';
                                 }
                             }
                         }
                         
+                        // Foto de perfil
                         var photoSelectors = [
-                            'img[alt*="profile" i]', 'img[alt*="Perfil" i]', 'img[alt*="foto de perfil" i]',
-                            '[data-sigil="profile-picture"] img', 'header img', 'a[href*="/me/"] img',
-                            'img[src*="scontent"][src*="p50x50"]', 'img[src*="scontent"][src*="p100x100"]'
+                            'img[alt*="profile" i]', 'img[alt*="Perfil" i]',
+                            'img[alt*="foto de perfil" i]',
+                            '[data-sigil="profile-picture"] img',
+                            'header img', 'a[href*="/me/"] img',
+                            'img[src*="scontent"][src*="p50x50"]',
+                            'img[src*="scontent"][src*="p100x100"]',
+                            'img[src*="scontent"][src*="p160x160"]',
+                            'img[src*="scontent"][src*="p200x200"]'
                         ];
                         
                         for (var i = 0; i < photoSelectors.length; i++) {
@@ -225,19 +302,30 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun extractGroupsData() {
-        Log.d(TAG, "Extrayendo grupos...")
+        Log.d(TAG, "Extrayendo grupos (desktop=$useDesktopFacebook)...")
         
         webView?.postDelayed({
             val js = """
                 (function() {
-                    var result = { groups: [], debug: '' };
+                    var result = { groups: [], debug: '', isBlocked: false };
                     try {
+                        var bodyText = document.body.innerText || '';
+                        if (bodyText.includes('navegador no es compatible') || 
+                            bodyText.includes('browser is not supported')) {
+                            result.isBlocked = true;
+                            result.debug = 'Facebook bloqueó WebView';
+                            window.AndroidInterface.onGroupsData('[]', result.debug);
+                            return;
+                        }
+                        
                         result.debug += 'URL: ' + window.location.href + '. ';
                         
                         var allLinks = document.querySelectorAll('a[href*="/groups/"]');
                         result.debug += 'Links a grupos: ' + allLinks.length + '. ';
                         
                         var seen = {};
+                        var blockedNames = ['Inicio', 'Home', 'Facebook', 'Grupos', 'Groups', 'Más', 'More', 'Buscar', 'Search'];
+                        
                         for (var i = 0; i < allLinks.length; i++) {
                             var href = allLinks[i].getAttribute('href') || '';
                             var match = href.match(/\/groups\/(\d+)/);
@@ -252,9 +340,17 @@ class MainActivity : AppCompatActivity() {
                                     el = el.parentElement;
                                 }
                                 
-                                if (text && text.length > 2 && text.length < 100 && !seen[id]) {
-                                    seen[id] = true;
-                                    result.groups.push({ id: id, name: text });
+                                var isValid = text && text.length > 2 && text.length < 100 && !seen[id];
+                                if (isValid) {
+                                    var lower = text.toLowerCase();
+                                    var isBlocked = false;
+                                    for (var j = 0; j < blockedNames.length; j++) {
+                                        if (lower === blockedNames[j].toLowerCase()) { isBlocked = true; break; }
+                                    }
+                                    if (!isBlocked) {
+                                        seen[id] = true;
+                                        result.groups.push({ id: id, name: text });
+                                    }
                                 }
                             }
                         }
@@ -283,7 +379,8 @@ class MainActivity : AppCompatActivity() {
         val groupName = currentGroup.getString("name")
 
         if (url == null || !url.contains(groupId)) {
-            webView?.loadUrl("https://m.facebook.com/groups/$groupId/")
+            val baseUrl = if (useDesktopFacebook) "https://www.facebook.com" else "https://m.facebook.com"
+            webView?.loadUrl("$baseUrl/groups/$groupId/")
             return
         }
 
@@ -412,7 +509,7 @@ class MainActivity : AppCompatActivity() {
             runOnUiThread { 
                 isFacebookMode = true
                 loginHandled = false
-                webView?.loadUrl(FB_LOGIN_URL) 
+                webView?.loadUrl(getLoginUrl()) 
             }
         }
 
@@ -439,6 +536,27 @@ class MainActivity : AppCompatActivity() {
                 Log.d(TAG, "Perfil - Nombre: '$name', Debug: $debug")
                 isExtractingProfile = false
                 
+                // Si Facebook bloqueó, cambiar a desktop y reintentar
+                if (debug.contains("bloqueó") || name.contains("navegador") || name.contains("browser")) {
+                    if (!useDesktopFacebook) {
+                        Log.d(TAG, "Facebook bloqueó mobile, cambiando a desktop...")
+                        val prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+                        prefs.edit().putBoolean(KEY_USE_DESKTOP, true).apply()
+                        useDesktopFacebook = true
+                        
+                        Toast.makeText(this@MainActivity, "Facebook bloqueó móvil. Usando versión desktop...", Toast.LENGTH_LONG).show()
+                        
+                        // Recargar WebView con nuevo User-Agent
+                        webView?.settings?.userAgentString = DESKTOP_UA
+                        webView?.loadUrl(FB_PROFILE_DESKTOP)
+                        isExtractingProfile = true
+                        return@runOnUiThread
+                    } else {
+                        // Ya está en desktop y sigue bloqueando
+                        Toast.makeText(this@MainActivity, "Facebook bloquea WebViews. Usa el navegador para login.", Toast.LENGTH_LONG).show()
+                    }
+                }
+                
                 saveSession(name, photo)
 
                 webView?.loadUrl(APP_URL)
@@ -452,7 +570,7 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun loadGroups() {
             runOnUiThread { 
-                Log.d(TAG, "Cargando grupos en segundo plano...")
+                Log.d(TAG, "Cargando grupos (desktop=$useDesktopFacebook)...")
                 isExtractingGroups = true
                 isFacebookMode = false
                 loginHandled = false
@@ -464,7 +582,7 @@ class MainActivity : AppCompatActivity() {
                         "window.appCallbacks && window.appCallbacks.onGroupsLoading(true);", null)
                 }, 100)
                 
-                webView?.loadUrl(FB_GROUPS_URL) 
+                webView?.loadUrl(getGroupsUrl()) 
             }
         }
 
@@ -473,6 +591,22 @@ class MainActivity : AppCompatActivity() {
             runOnUiThread {
                 Log.d(TAG, "Grupos - Debug: $debug")
                 isExtractingGroups = false
+                
+                // Si Facebook bloqueó y estamos en mobile, cambiar a desktop
+                if (debug.contains("bloqueó") && !useDesktopFacebook) {
+                    Log.d(TAG, "Facebook bloqueó grupos en mobile, cambiando a desktop...")
+                    val prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+                    prefs.edit().putBoolean(KEY_USE_DESKTOP, true).apply()
+                    useDesktopFacebook = true
+                    webView?.settings?.userAgentString = DESKTOP_UA
+                    
+                    Toast.makeText(this@MainActivity, "Usando versión desktop para grupos...", Toast.LENGTH_LONG).show()
+                    
+                    webView?.visibility = View.GONE
+                    webView?.loadUrl(FB_GROUPS_DESKTOP)
+                    isExtractingGroups = true
+                    return@runOnUiThread
+                }
                 
                 try {
                     val arr = JSONArray(json)
