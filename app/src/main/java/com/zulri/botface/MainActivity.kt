@@ -48,12 +48,13 @@ class MainActivity : AppCompatActivity() {
     private var pauseMin = 10
     private var pauseMax = 30
 
-    // Estado para la extracción grupo por grupo
-    private var extractedGroups = JSONArray()
-    private var groupsVisited = 0
-    private var currentGroupIndex = 0
+    // Estado de extracción grupo por grupo
+    private val extractedGroups = JSONArray()
+    private val visitedGroupIds = HashSet<String>()
     private var waitingForGroupPage = false
     private var returningFromGroup = false
+    private var initialScrollDone = false
+    private var noNewGroupsCount = 0
 
     private val TAG = "ZulRiBotFace"
     private val PREFS_NAME = "ZulRiBotFacePrefs"
@@ -95,8 +96,7 @@ class MainActivity : AppCompatActivity() {
         val spinner = ProgressBar(this, null, android.R.attr.progressBarStyleLarge).apply {
             indeterminateTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#667eea"))
         }
-        val spinnerParams = LinearLayout.LayoutParams(dp(64), dp(64)).apply { bottomMargin = dp(20) }
-        loadingOverlay?.addView(spinner, spinnerParams)
+        loadingOverlay?.addView(spinner, LinearLayout.LayoutParams(dp(64), dp(64)).apply { bottomMargin = dp(20) })
 
         loadingTitleText = TextView(this).apply {
             text = "Buscando tus grupos..."
@@ -106,8 +106,7 @@ class MainActivity : AppCompatActivity() {
             gravity = Gravity.CENTER
         }
         loadingOverlay?.addView(loadingTitleText, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.WRAP_CONTENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT
+            LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
         ).apply { bottomMargin = dp(24) })
 
         loadingCountText = TextView(this).apply {
@@ -118,8 +117,7 @@ class MainActivity : AppCompatActivity() {
             gravity = Gravity.CENTER
         }
         loadingOverlay?.addView(loadingCountText, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
         ))
 
         val counterLabel = TextView(this).apply {
@@ -129,8 +127,7 @@ class MainActivity : AppCompatActivity() {
             gravity = Gravity.CENTER
         }
         loadingOverlay?.addView(counterLabel, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
         ).apply { bottomMargin = dp(24) })
 
         val hint = TextView(this).apply {
@@ -140,13 +137,11 @@ class MainActivity : AppCompatActivity() {
             gravity = Gravity.CENTER
         }
         loadingOverlay?.addView(hint, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
         ))
 
         root.addView(loadingOverlay, FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.MATCH_PARENT,
-            FrameLayout.LayoutParams.MATCH_PARENT
+            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
         ))
 
         setContentView(root)
@@ -202,19 +197,16 @@ class MainActivity : AppCompatActivity() {
                     extractProfile()
                 }
 
-                // Lógica de extracción grupo por grupo
                 if (isScrollingGroups && url.contains("facebook.com")) {
                     if (waitingForGroupPage && isGroupPageUrl(url)) {
-                        // Estamos en la página de un grupo - capturar datos
                         captureCurrentGroup(url)
-                    } else if (returningFromGroup && isGroupsListUrl(url)) {
-                        // Volvimos a la lista - ir al siguiente grupo
+                    } else if (isGroupsListUrl(url)) {
                         returningFromGroup = false
                         waitingForGroupPage = false
-                        goToNextGroup()
-                    } else if (isGroupsListUrl(url) && !waitingForGroupPage && !returningFromGroup) {
-                        // Primera carga de la lista
-                        startGroupByGroupExtraction()
+                        // Esperar a que la lista cargue
+                        webView?.postDelayed({
+                            if (isScrollingGroups) collectAndVisitNext()
+                        }, 3500)
                     }
                 }
 
@@ -222,15 +214,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        webView?.webChromeClient = object : WebChromeClient() {
-            override fun onReceivedTitle(view: WebView?, title: String?) {
-                super.onReceivedTitle(view, title)
-                // Si estamos esperando la página de un grupo, usar el título
-                if (waitingForGroupPage && title != null && title.isNotBlank()) {
-                    Log.d(TAG, "Título recibido: $title")
-                }
-            }
-        }
+        webView?.webChromeClient = WebChromeClient()
 
         val prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
         if (prefs.getBoolean(KEY_LOGGED_IN, false)) {
@@ -257,15 +241,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateLoadingCount(count: Int) {
-        runOnUiThread {
-            loadingCountText?.text = count.toString()
-        }
+        runOnUiThread { loadingCountText?.text = count.toString() }
     }
 
     private fun hideLoading() {
-        runOnUiThread {
-            loadingOverlay?.visibility = View.GONE
-        }
+        runOnUiThread { loadingOverlay?.visibility = View.GONE }
     }
 
     private fun hasFacebookSession(): Boolean {
@@ -274,14 +254,14 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun isGroupsListUrl(url: String): Boolean {
-        return url.contains("facebook.com/groups") && 
-               (url.contains("category=") || url.contains("your_groups") || url.endsWith("/groups/") || url.endsWith("/groups"))
+        return url.contains("facebook.com/groups") &&
+               (url.contains("category=") || url.contains("your_groups") ||
+                url.endsWith("/groups/") || url.endsWith("/groups"))
     }
 
     private fun isGroupPageUrl(url: String): Boolean {
-        // URL de página individual de grupo: /groups/123456/ o /groups/123456
         val match = Regex("/groups/(\\d+)").find(url)
-        return match != null && !url.contains("category=")
+        return match != null && !url.contains("category=") && !url.endsWith("/groups/")
     }
 
     private fun extractProfile() {
@@ -328,132 +308,206 @@ class MainActivity : AppCompatActivity() {
         }, 3000)
     }
 
-    // ========== EXTRACCIÓN GRUPO POR GRUPO ==========
+    // ========== EXTRACCIÓN GRUPO POR GRUPO (MEJORADA) ==========
 
-    private fun startGroupByGroupExtraction() {
-        Log.d(TAG, "Iniciando extracción grupo por grupo")
-        extractedGroups = JSONArray()
-        groupsVisited = 0
-        currentGroupIndex = 0
-        waitingForGroupPage = false
-        returningFromGroup = false
-        
-        updateLoadingCount(0)
-        
-        // Esperar 3 segundos para que la lista cargue completamente
-        webView?.postDelayed({
-            goToNextGroup()
-        }, 3000)
-    }
-
-    private fun goToNextGroup() {
+    /**
+     * JavaScript AGRESIVO que recopila TODOS los hrefs de grupos
+     * sin importar el formato. Busca en:
+     * 1. Enlaces <a> con href que contenga /groups/NUMERO
+     * 2. Cualquier elemento con atributo que contenga /groups/NUMERO
+     * 3. El HTML completo (por si son divs con onclick)
+     */
+    private fun collectAndVisitNext() {
         if (!isScrollingGroups) return
-        
-        // JavaScript para hacer click en el siguiente grupo de la lista
-        val js = """
+
+        // Primero hacer scroll para cargar más grupos
+        val scrollJs = """
             (function() {
-                // Buscar todos los enlaces a grupos en la página
-                var groupLinks = [];
-                var allLinks = document.querySelectorAll('a');
-                
-                for (var i = 0; i < allLinks.length; i++) {
-                    var href = allLinks[i].getAttribute('href') || '';
-                    // Buscar enlaces a páginas individuales de grupos (no la lista)
-                    if (href.match(/\/groups\/\d+\/?$/) || href.match(/\/groups\/\d+\/?[\?]/)) {
-                        // Evitar duplicados
-                        var isDuplicate = false;
-                        for (var j = 0; j < groupLinks.length; j++) {
-                            if (groupLinks[j].href === href) { isDuplicate = true; break; }
-                        }
-                        if (!isDuplicate) {
-                            groupLinks.push({
-                                href: href,
-                                element: allLinks[i]
-                            });
+                window.scrollTo(0, document.body.scrollHeight);
+                return 'scrolled';
+            })();
+        """.trimIndent()
+        webView?.evaluateJavascript(scrollJs, null)
+
+        // Esperar 2 segundos para que cargue más, luego recopilar
+        webView?.postDelayed({
+            val collectJs = """
+                (function() {
+                    var hrefs = {};
+                    var ids = {};
+
+                    function addHref(href, text) {
+                        if (!href) return;
+                        var match = href.match(/\/groups\/(\d+)/);
+                        if (match) {
+                            var id = match[1];
+                            if (!ids[id]) {
+                                ids[id] = true;
+                                // Normalizar URL
+                                var fullUrl = href;
+                                if (href.startsWith('/')) {
+                                    fullUrl = 'https://m.facebook.com' + href;
+                                }
+                                hrefs[id] = { id: id, url: fullUrl, text: (text || '').trim().substring(0, 100) };
+                            }
                         }
                     }
+
+                    // Método 1: Todos los enlaces <a>
+                    var allLinks = document.querySelectorAll('a');
+                    for (var i = 0; i < allLinks.length; i++) {
+                        var href = allLinks[i].getAttribute('href') || '';
+                        var text = (allLinks[i].textContent || '').trim().split('\n')[0].trim();
+                        addHref(href, text);
+                    }
+
+                    // Método 2: Cualquier elemento con atributo href o data-href
+                    var allEls = document.querySelectorAll('[href], [data-href], [data-async-href]');
+                    for (var i = 0; i < allEls.length; i++) {
+                        var href = allEls[i].getAttribute('href') || allEls[i].getAttribute('data-href') || allEls[i].getAttribute('data-async-href') || '';
+                        var text = (allEls[i].textContent || '').trim().split('\n')[0].trim();
+                        addHref(href, text);
+                    }
+
+                    // Método 3: Buscar en el HTML completo patrones /groups/NUMERO
+                    var html = document.documentElement.innerHTML;
+                    var matches = html.match(/\/groups\/\d+/g);
+                    if (matches) {
+                        for (var i = 0; i < matches.length; i++) {
+                            var m = matches[i].match(/\/groups\/(\d+)/);
+                            if (m) {
+                                var id = m[1];
+                                if (!ids[id]) {
+                                    ids[id] = true;
+                                    hrefs[id] = { id: id, url: 'https://m.facebook.com/groups/' + id + '/', text: '' };
+                                }
+                            }
+                        }
+                    }
+
+                    var arr = [];
+                    for (var k in hrefs) arr.push(hrefs[k]);
+                    return JSON.stringify(arr);
+                })();
+            """.trimIndent()
+
+            webView?.evaluateJavascript(collectJs) { result ->
+                if (!isScrollingGroups) return@evaluateJavascript
+
+                try {
+                    val clean = result?.trim()?.trim('"')?.replace("\\\"", "\"") ?: "[]"
+                    val arr = JSONArray(clean)
+                    Log.d(TAG, "Recopilados ${arr.length()} grupos únicos")
+
+                    // Filtrar los que NO hemos visitado
+                    var nextGroup: JSONObject? = null
+                    for (i in 0 until arr.length()) {
+                        val g = arr.getJSONObject(i)
+                        val id = g.getString("id")
+                        if (!visitedGroupIds.contains(id)) {
+                            nextGroup = g
+                            break
+                        }
+                    }
+
+                    if (nextGroup == null) {
+                        // No hay grupos nuevos
+                        noNewGroupsCount++
+                        Log.d(TAG, "Sin grupos nuevos (intentos: $noNewGroupsCount)")
+
+                        if (noNewGroupsCount >= 3) {
+                            Log.d(TAG, "Fin de extracción. Total: ${extractedGroups.length()}")
+                            finishGroupExtraction()
+                        } else {
+                            // Reintentar (por si Facebook cargó más con scroll)
+                            webView?.postDelayed({
+                                if (isScrollingGroups) collectAndVisitNext()
+                            }, 2500)
+                        }
+                        return@evaluateJavascript
+                    }
+
+                    // Hay un grupo nuevo por visitar
+                    noNewGroupsCount = 0
+                    val groupId = nextGroup!!.getString("id")
+                    val groupUrl = nextGroup!!.getString("url")
+                    val groupText = nextGroup!!.getString("text")
+
+                    Log.d(TAG, "Visitando grupo $groupId: $groupUrl (texto: $groupText)")
+
+                    visitedGroupIds.add(groupId)
+                    waitingForGroupPage = true
+
+                    // Guardar el texto del enlace por si el título no sirve
+                    currentGroupLinkText = groupText
+
+                    webView?.loadUrl(groupUrl)
+
+                } catch (e: Exception) {
+                    Log.e(TAG, "Error en collectAndVisitNext", e)
+                    finishGroupExtraction()
                 }
-                
-                // Devolver la lista de enlaces únicos
-                var result = [];
-                for (var i = 0; i < groupLinks.length; i++) {
-                    result.push(groupLinks[i].href);
-                }
-                
-                return JSON.stringify({
-                    count: result.length,
-                    links: result
-                });
+            }
+        }, 2000)
+    }
+
+    private var currentGroupLinkText = ""
+
+    private fun captureCurrentGroup(url: String) {
+        Log.d(TAG, "Capturando grupo en: $url")
+
+        val idMatch = Regex("/groups/(\\d+)").find(url)
+        val groupId = idMatch?.groupValues?.get(1) ?: return
+
+        waitingForGroupPage = false
+        returningFromGroup = true
+
+        // Capturar título Y primer h1 (por si el título es genérico)
+        val js = """
+            (function() {
+                var title = document.title || '';
+                var h1 = '';
+                var h1El = document.querySelector('h1');
+                if (h1El) h1 = h1El.textContent.trim();
+                return JSON.stringify({ title: title, h1: h1 });
             })();
         """.trimIndent()
 
         webView?.evaluateJavascript(js) { result ->
-            if (!isScrollingGroups) return@evaluateJavascript
-            
+            var name = "Grupo $groupId"
             try {
                 val clean = result?.trim()?.trim('"')?.replace("\\\"", "\"") ?: "{}"
-                Log.d(TAG, "Enlaces de grupos encontrados: $clean")
                 val obj = JSONObject(clean)
-                val links = obj.optJSONArray("links") ?: JSONArray()
-                val totalLinks = links.length()
-                
-                Log.d(TAG, "Total enlaces únicos: $totalLinks, índice actual: $currentGroupIndex")
-                
-                if (currentGroupIndex >= totalLinks) {
-                    // No hay más grupos - terminamos
-                    Log.d(TAG, "No hay más grupos. Total visitados: $groupsVisited")
-                    finishGroupExtraction()
-                    return@evaluateJavascript
-                }
-                
-                // Hacer click en el siguiente grupo
-                val nextUrl = links.getString(currentGroupIndex)
-                Log.d(TAG, "Visitando grupo $currentGroupIndex: $nextUrl")
-                
-                waitingForGroupPage = true
-                currentGroupIndex++
-                
-                webView?.loadUrl(nextUrl)
-                
-            } catch (e: Exception) {
-                Log.e(TAG, "Error en goToNextGroup", e)
-                finishGroupExtraction()
-            }
-        }
-    }
+                val title = obj.optString("title", "")
+                val h1 = obj.optString("h1", "")
 
-    private fun captureCurrentGroup(url: String) {
-        Log.d(TAG, "Capturando grupo en: $url")
-        
-        // Extraer ID del grupo de la URL
-        val idMatch = Regex("/groups/(\\d+)").find(url)
-        val groupId = idMatch?.groupValues?.get(1) ?: return
-        
-        waitingForGroupPage = false
-        returningFromGroup = true
-        
-        // Capturar el título de la página (nombre del grupo)
-        val titleJs = """
-            (function() {
-                return document.title || '';
-            })();
-        """.trimIndent()
-        
-        webView?.evaluateJavascript(titleJs) { titleResult ->
-            val groupName = titleResult?.trim()?.trim('"') ?: "Grupo $groupId"
-            Log.d(TAG, "Grupo capturado: ID=$groupId, Nombre=$groupName")
-            
-            // Agregar a la lista de grupos extraídos
+                // Prioridad: h1 > title > texto del enlace
+                val candidates = listOf(h1, title, currentGroupLinkText)
+                for (c in candidates) {
+                    val trimmed = c.trim()
+                    if (trimmed.length > 3 && trimmed.length < 120 &&
+                        !trimmed.equals("Facebook", ignoreCase = true) &&
+                        !trimmed.contains("navegador") &&
+                        !trimmed.contains("browser")) {
+                        name = trimmed
+                        break
+                    }
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Error capturando título", e)
+            }
+
+            Log.d(TAG, "Grupo capturado: ID=$groupId, Nombre=$name")
+
             val group = JSONObject()
             group.put("id", groupId)
-            group.put("name", groupName)
+            group.put("name", name)
             group.put("url", url)
             group.put("selected", false)
             extractedGroups.put(group)
-            
-            groupsVisited++
-            updateLoadingCount(groupsVisited)
-            
+
+            updateLoadingCount(extractedGroups.length())
+
             // Volver a la lista de grupos
             Log.d(TAG, "Volviendo a la lista...")
             webView?.loadUrl(FB_GROUPS_URL)
@@ -463,9 +517,9 @@ class MainActivity : AppCompatActivity() {
     private fun finishGroupExtraction() {
         isScrollingGroups = false
         hideLoading()
-        
+
         Log.d(TAG, "Extracción completada. Total: ${extractedGroups.length()} grupos")
-        
+
         webView?.loadUrl(APP_URL)
         webView?.postDelayed({
             webView?.evaluateJavascript(
@@ -626,6 +680,11 @@ class MainActivity : AppCompatActivity() {
                 isScrollingGroups = true
                 isFacebookMode = false
                 loginHandled = false
+                extractedGroups = JSONArray()
+                visitedGroupIds.clear()
+                noNewGroupsCount = 0
+                waitingForGroupPage = false
+                returningFromGroup = false
                 showLoading("Buscando tus grupos...")
                 webView?.loadUrl(FB_GROUPS_URL)
             }
