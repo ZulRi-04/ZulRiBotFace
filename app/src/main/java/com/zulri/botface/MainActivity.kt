@@ -23,6 +23,7 @@ class MainActivity : AppCompatActivity() {
     private var isFacebookMode = false
     private var loginHandled = false
     private var isExtractingProfile = false
+    private var isScrollingGroups = false
     private var isExtractingGroups = false
     private var isPublishing = false
     private var publishQueue: JSONArray = JSONArray()
@@ -36,6 +37,9 @@ class MainActivity : AppCompatActivity() {
     private var pauseMin = 10
     private var pauseMax = 30
     private var useDesktopFacebook = false
+    private var scrollAttempts = 0
+    private var lastGroupCount = 0
+    private var maxScrollAttempts = 50
 
     private val TAG = "ZulRiBotFace"
     private val PREFS_NAME = "ZulRiBotFacePrefs"
@@ -116,8 +120,8 @@ class MainActivity : AppCompatActivity() {
                     extractProfileData()
                 }
 
-                if (isExtractingGroups && url.contains("facebook.com")) {
-                    extractGroupsData()
+                if (isScrollingGroups && url.contains("facebook.com")) {
+                    startAutoScroll()
                 }
 
                 if (isPublishing) handlePublishingStep(url)
@@ -183,7 +187,6 @@ class MainActivity : AppCompatActivity() {
                             return;
                         }
                         
-                        // Lista COMPLETA de textos que NO son nombres
                         var blockedNames = [
                             'Inicio', 'Home', 'Facebook', 'Menu', 'Menú', 'Buscar', 'Search',
                             'Watch', 'Videos', 'Marketplace', 'Grupos', 'Groups', 'Gaming',
@@ -423,7 +426,7 @@ class MainActivity : AppCompatActivity() {
                             return true;
                         }
                         
-                        // Método 1: Buscar en el URL del perfil (facebook.com/username)
+                        // Método 1: Buscar en el URL del perfil
                         if (!result.name) {
                             var profileUrl = window.location.href;
                             var urlMatch = profileUrl.match(/facebook\.com\/([a-zA-Z0-9.]+)/);
@@ -452,7 +455,7 @@ class MainActivity : AppCompatActivity() {
                             }
                         }
                         
-                        // Método 3: Buscar en h1, h2, strong (filtrando mejor)
+                        // Método 3: Buscar en h1, h2, strong
                         if (!result.name) {
                             var elements = document.querySelectorAll('h1, h2, strong, [data-sigil="profile-name"]');
                             for (var i = 0; i < elements.length; i++) {
@@ -514,83 +517,126 @@ class MainActivity : AppCompatActivity() {
         }, 5000)
     }
 
-    private fun extractGroupsData() {
-        Log.d(TAG, "Extrayendo grupos (desktop=$useDesktopFacebook)...")
+    private fun startAutoScroll() {
+        Log.d(TAG, "Iniciando scroll automático para cargar todos los grupos...")
+        scrollAttempts = 0
+        lastGroupCount = 0
+        isScrollingGroups = true
+        isExtractingGroups = false
         
-        webView?.postDelayed({
-            val js = """
-                (function() {
-                    var result = { groups: [], debug: '', isBlocked: false };
-                    try {
-                        var bodyText = document.body.innerText || '';
-                        if (bodyText.includes('navegador no es compatible') || 
-                            bodyText.includes('browser is not supported')) {
-                            result.isBlocked = true;
-                            result.debug = 'Facebook bloqueó WebView';
-                            window.AndroidInterface.onGroupsData('[]', result.debug);
-                            return;
-                        }
-                        
-                        result.debug += 'URL: ' + window.location.href + '. ';
-                        
-                        // Buscar TODOS los enlaces que contengan /groups/
-                        var allLinks = document.querySelectorAll('a');
-                        result.debug += 'Total links: ' + allLinks.length + '. ';
-                        
-                        var seen = {};
-                        var blockedNames = ['Inicio', 'Home', 'Facebook', 'Grupos', 'Groups', 'Más', 'More', 'Buscar', 'Search', 'Reels', 'Stories', 'Watch', 'Videos', 'Marketplace', 'Gaming', 'Notificaciones', 'Notifications', 'Messenger', 'Menú', 'Menu', 'Configuración', 'Settings', 'Ayuda', 'Help', 'Cerrar sesión', 'Log Out'];
-                        
-                        for (var i = 0; i < allLinks.length; i++) {
-                            var href = allLinks[i].getAttribute('href') || '';
-                            var match = href.match(/\/groups\/(\d+)/);
-                            if (match) {
-                                var id = match[1];
-                                var text = '';
-                                var el = allLinks[i];
-                                
-                                // Buscar texto en el enlace y sus padres
-                                for (var depth = 0; depth < 5 && el; depth++) {
-                                    text = (el.innerText || el.textContent || '').trim().split('\n')[0].trim();
-                                    if (text && text.length > 2) break;
-                                    el = el.parentElement;
-                                }
-                                
-                                var isValid = text && text.length > 2 && text.length < 100 && !seen[id];
-                                if (isValid) {
-                                    var lower = text.toLowerCase();
-                                    var isBlocked = false;
-                                    for (var j = 0; j < blockedNames.length; j++) {
-                                        if (lower === blockedNames[j].toLowerCase()) { isBlocked = true; break; }
-                                    }
-                                    if (!isBlocked) {
-                                        seen[id] = true;
-                                        result.groups.push({ id: id, name: text });
-                                    }
-                                }
-                            }
-                        }
-                        result.debug += 'Grupos encontrados: ' + result.groups.length + '. ';
-                        
-                        // Si no encontró grupos, buscar en el HTML completo
-                        if (result.groups.length === 0) {
-                            result.debug += 'Buscando en HTML completo... ';
-                            var html = document.body.innerHTML;
-                            var groupMatches = html.match(/\/groups\/(\d+)/g);
-                            if (groupMatches) {
-                                result.debug += 'Encontrados en HTML: ' + groupMatches.length + '. ';
-                            }
-                        }
-                        
-                    } catch(e) {
-                        result.debug += 'Error: ' + e.message;
-                    }
-                    
-                    window.AndroidInterface.onGroupsData(JSON.stringify(result.groups), result.debug);
-                })();
-            """.trimIndent()
+        // Mostrar loading con contador
+        webView?.evaluateJavascript(
+            "window.appCallbacks && window.appCallbacks.onGroupsLoading(true, 0);", null)
+        
+        // Empezar el ciclo de scroll
+        doScrollStep()
+    }
 
-            webView?.evaluateJavascript(js, null)
-        }, 10000)
+    private fun doScrollStep() {
+        if (!isScrollingGroups) return
+        
+        val js = """
+            (function() {
+                // Hacer scroll hacia abajo
+                window.scrollTo(0, document.body.scrollHeight);
+                
+                // Contar grupos visibles
+                var links = document.querySelectorAll('a[href*="/groups/"]');
+                var seen = {};
+                var count = 0;
+                for (var i = 0; i < links.length; i++) {
+                    var href = links[i].getAttribute('href') || '';
+                    var match = href.match(/\/groups\/(\d+)/);
+                    if (match && !seen[match[1]]) {
+                        seen[match[1]] = true;
+                        count++;
+                    }
+                }
+                return count;
+            })();
+        """.trimIndent()
+        
+        webView?.evaluateJavascript(js) { result ->
+            val currentCount = result?.replace("\"", "")?.toIntOrNull() ?: 0
+            Log.d(TAG, "Scroll #$scrollAttempts - Grupos encontrados: $currentCount")
+            
+            // Actualizar contador en la UI
+            webView?.evaluateJavascript(
+                "window.appCallbacks && window.appCallbacks.onGroupsLoading(true, $currentCount);", null)
+            
+            scrollAttempts++
+            
+            // Si no cambió la cantidad en los últimos 3 intentos, terminamos
+            if (currentCount == lastGroupCount && scrollAttempts > 3) {
+                Log.d(TAG, "No hay más grupos por cargar. Total: $currentCount")
+                isScrollingGroups = false
+                isExtractingGroups = true
+                extractAllGroups()
+            } else if (scrollAttempts >= maxScrollAttempts) {
+                Log.d(TAG, "Máximo de scrolls alcanzado. Total: $currentCount")
+                isScrollingGroups = false
+                isExtractingGroups = true
+                extractAllGroups()
+            } else {
+                lastGroupCount = currentCount
+                // Esperar 1.5 segundos antes del siguiente scroll
+                webView?.postDelayed({ doScrollStep() }, 1500)
+            }
+        }
+    }
+
+    private fun extractAllGroups() {
+        Log.d(TAG, "Extrayendo todos los grupos...")
+        
+        val js = """
+            (function() {
+                var result = { groups: [], debug: '' };
+                try {
+                    var allLinks = document.querySelectorAll('a');
+                    result.debug += 'Total links: ' + allLinks.length + '. ';
+                    
+                    var seen = {};
+                    var blockedNames = ['Inicio', 'Home', 'Facebook', 'Grupos', 'Groups', 'Más', 'More', 'Buscar', 'Search', 'Reels', 'Stories', 'Watch', 'Videos', 'Marketplace', 'Gaming', 'Notificaciones', 'Notifications', 'Messenger', 'Menú', 'Menu', 'Configuración', 'Settings', 'Ayuda', 'Help', 'Cerrar sesión', 'Log Out'];
+                    
+                    for (var i = 0; i < allLinks.length; i++) {
+                        var href = allLinks[i].getAttribute('href') || '';
+                        var match = href.match(/\/groups\/(\d+)/);
+                        if (match) {
+                            var id = match[1];
+                            var text = '';
+                            var el = allLinks[i];
+                            
+                            for (var depth = 0; depth < 5 && el; depth++) {
+                                text = (el.innerText || el.textContent || '').trim().split('\n')[0].trim();
+                                if (text && text.length > 2) break;
+                                el = el.parentElement;
+                            }
+                            
+                            var isValid = text && text.length > 2 && text.length < 100 && !seen[id];
+                            if (isValid) {
+                                var lower = text.toLowerCase();
+                                var isBlocked = false;
+                                for (var j = 0; j < blockedNames.length; j++) {
+                                    if (lower === blockedNames[j].toLowerCase()) { isBlocked = true; break; }
+                                }
+                                if (!isBlocked) {
+                                    seen[id] = true;
+                                    result.groups.push({ id: id, name: text });
+                                }
+                            }
+                        }
+                    }
+                    result.debug += 'Grupos finales: ' + result.groups.length + '. ';
+                    
+                } catch(e) {
+                    result.debug += 'Error: ' + e.message;
+                }
+                
+                window.AndroidInterface.onGroupsData(JSON.stringify(result.groups), result.debug);
+            })();
+        """.trimIndent()
+
+        webView?.evaluateJavascript(js, null)
     }
 
     private fun handlePublishingStep(url: String?) {
@@ -711,6 +757,7 @@ class MainActivity : AppCompatActivity() {
     private fun returnToApp() {
         isFacebookMode = false
         isExtractingProfile = false
+        isScrollingGroups = false
         isExtractingGroups = false
         loginHandled = false
         webView?.visibility = View.VISIBLE
@@ -793,7 +840,8 @@ class MainActivity : AppCompatActivity() {
         fun loadGroups() {
             runOnUiThread { 
                 Log.d(TAG, "Cargando grupos (desktop=$useDesktopFacebook)...")
-                isExtractingGroups = true
+                isScrollingGroups = false
+                isExtractingGroups = false
                 isFacebookMode = false
                 loginHandled = false
                 
@@ -801,7 +849,7 @@ class MainActivity : AppCompatActivity() {
                 
                 webView?.postDelayed({
                     webView?.evaluateJavascript(
-                        "window.appCallbacks && window.appCallbacks.onGroupsLoading(true);", null)
+                        "window.appCallbacks && window.appCallbacks.onGroupsLoading(true, 0);", null)
                 }, 100)
                 
                 webView?.loadUrl(getGroupsUrl()) 
@@ -812,22 +860,8 @@ class MainActivity : AppCompatActivity() {
         fun onGroupsData(json: String, debug: String) {
             runOnUiThread {
                 Log.d(TAG, "Grupos - Debug: $debug")
+                isScrollingGroups = false
                 isExtractingGroups = false
-                
-                if (debug.contains("bloqueó") && !useDesktopFacebook) {
-                    Log.d(TAG, "Facebook bloqueó grupos en mobile, cambiando a desktop...")
-                    val prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
-                    prefs.edit().putBoolean(KEY_USE_DESKTOP, true).apply()
-                    useDesktopFacebook = true
-                    webView?.settings?.userAgentString = DESKTOP_UA
-                    
-                    Toast.makeText(this@MainActivity, "Usando versión desktop para grupos...", Toast.LENGTH_LONG).show()
-                    
-                    webView?.visibility = View.GONE
-                    webView?.loadUrl(FB_GROUPS_DESKTOP)
-                    isExtractingGroups = true
-                    return@runOnUiThread
-                }
                 
                 try {
                     val arr = JSONArray(json)
@@ -903,7 +937,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onBackPressed() {
         when {
-            isFacebookMode || isExtractingProfile || isExtractingGroups -> returnToApp()
+            isFacebookMode || isExtractingProfile || isScrollingGroups || isExtractingGroups -> returnToApp()
             webView?.canGoBack() == true -> webView?.goBack()
             else -> super.onBackPressed()
         }
