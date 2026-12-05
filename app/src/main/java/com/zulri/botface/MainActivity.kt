@@ -49,7 +49,7 @@ class MainActivity : AppCompatActivity() {
     private var pauseMax = 30
     private var scrollAttempts = 0
     private var lastGroupCount = 0
-    private var maxScrollAttempts = 60
+    private var maxScrollAttempts = 80
 
     private val TAG = "ZulRiBotFace"
     private val PREFS_NAME = "ZulRiBotFacePrefs"
@@ -69,7 +69,6 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
-        // Contenedor raíz: WebView + overlay nativo encima
         val root = FrameLayout(this)
         root.layoutParams = FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT,
@@ -82,22 +81,17 @@ class MainActivity : AppCompatActivity() {
             FrameLayout.LayoutParams.MATCH_PARENT
         ))
 
-        // Overlay nativo de carga (SIEMPRE encima del WebView)
         loadingOverlay = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setBackgroundColor(Color.parseColor("#F20F0C29")) // casi opaco
+            setBackgroundColor(Color.parseColor("#E60F0C29"))
             visibility = View.GONE
         }
 
         val spinner = ProgressBar(this, null, android.R.attr.progressBarStyleLarge).apply {
-            indeterminateTintList = android.content.res.ColorStateList.valueOf(
-                Color.parseColor("#667eea")
-            )
+            indeterminateTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#667eea"))
         }
-        val spinnerParams = LinearLayout.LayoutParams(
-            dp(64), dp(64)
-        ).apply { bottomMargin = dp(20) }
+        val spinnerParams = LinearLayout.LayoutParams(dp(64), dp(64)).apply { bottomMargin = dp(20) }
         loadingOverlay?.addView(spinner, spinnerParams)
 
         loadingTitleText = TextView(this).apply {
@@ -230,8 +224,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun dp(value: Int): Int =
-        (value * resources.displayMetrics.density).toInt()
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
     private fun showLoading(title: String) {
         runOnUiThread {
@@ -305,64 +298,70 @@ class MainActivity : AppCompatActivity() {
     private fun doScrollStep() {
         if (!isScrollingGroups) return
 
-        // JS que hace scroll Y extrae todos los grupos encontrados hasta ahora
         val js = """
             (function() {
                 window.scrollTo(0, document.body.scrollHeight);
-
+                
                 var groups = {};
-                function addGroup(id, name, url) {
-                    if (!id || !name || name.length < 2 || name.length > 120) return;
-                    var l = name.toLowerCase();
-                    var blocked = ['inicio','home','facebook','grupos','groups','más','more','buscar','search','reels','stories','watch','videos','marketplace','crear','create','your groups','most visited','sort','discover','posts'];
-                    for (var b = 0; b < blocked.length; b++) { if (l === blocked[b]) return; }
-                    if (!groups[id]) groups[id] = { id: id, name: name, url: url };
-                }
-
-                // Método 1: enlaces con /groups/ID o id= en href
-                var links = document.querySelectorAll('a[href*="group"]');
-                for (var i = 0; i < links.length; i++) {
-                    var href = links[i].getAttribute('href') || '';
-                    var m = href.match(/\/groups\/(\d+)/) || href.match(/[?&]id=(\d+)/) || href.match(/group_id=(\d+)/);
-                    if (m) {
-                        var id = m[1];
+                
+                // Método 1: Buscar enlaces directos a grupos
+                var allLinks = document.querySelectorAll('a[href*="/groups/"]');
+                for (var i = 0; i < allLinks.length; i++) {
+                    var href = allLinks[i].getAttribute('href') || '';
+                    var match = href.match(/\/groups\/(\d+)/);
+                    if (match) {
+                        var id = match[1];
                         var text = '';
-                        var el = links[i];
-                        for (var d = 0; d < 5 && el; d++) {
-                            text = (el.innerText || '').trim().split('\n')[0].trim();
-                            if (text && text.length > 2) break;
+                        var el = allLinks[i];
+                        
+                        // Buscar el nombre del grupo en el enlace o elementos cercanos
+                        for (var depth = 0; depth < 6 && el; depth++) {
+                            var spans = el.querySelectorAll('span, div, strong');
+                            for (var j = 0; j < spans.length; j++) {
+                                var t = spans[j].textContent.trim().split('\n')[0].trim();
+                                if (t.length > 3 && t.length < 100 && !t.match(/^(25\+|new posts|Updated|minutes|hours|days|ago|Sort|Most visited|Create a group|Your groups|Posts|Discover)$/i)) {
+                                    text = t;
+                                    break;
+                                }
+                            }
+                            if (text) break;
                             el = el.parentElement;
                         }
-                        addGroup(id, text, href);
+                        
+                        if (text && !groups[id]) {
+                            groups[id] = { id: id, name: text, url: 'https://m.facebook.com/groups/' + id + '/' };
+                        }
                     }
                 }
-
-                // Método 2: filas de grupo por texto ancla ("new posts" / "Updated" / "ago")
-                var all = document.querySelectorAll('div, span');
-                for (var i = 0; i < all.length; i++) {
-                    var t = all[i].textContent || '';
-                    if (t.length > 200) continue;
-                    if (/new posts|updated|minutes ago|hours ago|days ago/i.test(t)) {
-                        var row = all[i].closest ? all[i].closest('a') : null;
-                        var container = all[i].parentElement;
-                        for (var d = 0; d < 4 && container; d++) {
-                            var a = container.querySelector('a[href*="group"]');
-                            if (a) { row = a; break; }
+                
+                // Método 2: Buscar por estructura de fila de grupo
+                var allElements = document.querySelectorAll('div, span');
+                for (var i = 0; i < allElements.length; i++) {
+                    var text = allElements[i].textContent || '';
+                    if (text.length > 10 && text.length < 200 && /new posts|Updated|minutes ago|hours ago|days ago/i.test(text)) {
+                        var container = allElements[i];
+                        for (var depth = 0; depth < 5 && container; depth++) {
+                            var link = container.querySelector('a[href*="/groups/"]');
+                            if (link) {
+                                var href = link.getAttribute('href') || '';
+                                var match = href.match(/\/groups\/(\d+)/);
+                                if (match) {
+                                    var id = match[1];
+                                    var nameEl = container.querySelector('span, div, strong');
+                                    var name = '';
+                                    if (nameEl) name = nameEl.textContent.trim().split('\n')[0].trim();
+                                    if (!name) name = text.split('\n')[0].trim();
+                                    if (name && name.length > 3 && name.length < 100 && !groups[id]) {
+                                        groups[id] = { id: id, name: name, url: 'https://m.facebook.com/groups/' + id + '/' };
+                                    }
+                                }
+                                break;
+                            }
                             container = container.parentElement;
                         }
-                        if (row) {
-                            var href = row.getAttribute('href') || '';
-                            var m = href.match(/\/groups\/(\d+)/) || href.match(/[?&]id=(\d+)/);
-                            var id = m ? m[1] : ('name_' + (all[i].textContent.trim().replace(/\s+/g,'_').substring(0,40)));
-                            var nameEl = row.querySelector('span, div, strong');
-                            var name = '';
-                            if (nameEl) name = nameEl.textContent.trim().split('\n')[0].trim();
-                            if (!name) name = all[i].textContent.trim().split('\n')[0].trim();
-                            addGroup(id, name, href || ('https://m.facebook.com/groups/' + id + '/'));
-                        }
                     }
                 }
-
+                
                 var arr = [];
                 for (var k in groups) arr.push(groups[k]);
                 return JSON.stringify({ count: arr.length, groups: arr });
@@ -380,21 +379,21 @@ class MainActivity : AppCompatActivity() {
 
                 scrollAttempts++
 
-                if (count == lastGroupCount && scrollAttempts > 4) {
+                if (count == lastGroupCount && scrollAttempts > 5) {
                     finishGroupExtraction(obj.optJSONArray("groups") ?: JSONArray())
                 } else if (scrollAttempts >= maxScrollAttempts) {
                     finishGroupExtraction(obj.optJSONArray("groups") ?: JSONArray())
                 } else {
                     lastGroupCount = count
-                    webView?.postDelayed({ doScrollStep() }, 1800)
+                    webView?.postDelayed({ doScrollStep() }, 2000)
                 }
             } catch (e: Exception) {
                 Log.e(TAG, "Error parseando scroll", e)
                 scrollAttempts++
-                if (scrollAttempts > 4) {
+                if (scrollAttempts > 5) {
                     finishGroupExtraction(JSONArray())
                 } else {
-                    webView?.postDelayed({ doScrollStep() }, 1800)
+                    webView?.postDelayed({ doScrollStep() }, 2000)
                 }
             }
         }
@@ -408,7 +407,6 @@ class MainActivity : AppCompatActivity() {
         for (i in 0 until groups.length()) {
             val g = groups.getJSONObject(i)
             g.put("selected", false)
-            if (!g.has("url")) g.put("url", "https://m.facebook.com/groups/${g.getString("id")}/")
             enriched.put(g)
         }
 
