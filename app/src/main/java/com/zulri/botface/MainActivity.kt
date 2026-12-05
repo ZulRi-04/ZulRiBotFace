@@ -49,7 +49,7 @@ class MainActivity : AppCompatActivity() {
     private var pauseMax = 30
 
     // Estado de extracción grupo por grupo
-    private val extractedGroups = JSONArray()
+    private var extractedGroups = JSONArray()
     private val visitedGroupIds = HashSet<String>()
     private var waitingForGroupPage = false
     private var returningFromGroup = false
