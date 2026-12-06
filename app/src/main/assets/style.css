@@ -341,3 +341,15 @@ input:checked + .slider:before { transform: translateX(22px); }
 ::-webkit-scrollbar-thumb { background: var(--primary); border-radius: 10px; }
 /* Icono para listas */
 .card-icon.lists { background: linear-gradient(135deg, #ff9a9e, #fad0c4); }
+
+/* Forzar dirección LTR en todos los inputs */
+input[type="text"], input[type="number"], textarea, select {
+    direction: ltr !important;
+    text-align: left !important;
+    unicode-bidi: embed !important;
+}
+
+/* Asegurar que los iconos de Font Awesome carguen */
+.fas, .fab, .far, .fal {
+    font-family: "Font Awesome 6 Free", "Font Awesome 6 Brands" !important;
+}

@@ -48,6 +48,11 @@ window.appCallbacks = {
             }
         }
     },
+    onGroupsWebViewClosed: () => {
+        if (AppState.currentListId) {
+            renderEditingList();
+        }
+    },
     onPublishStart: (total) => {
         document.getElementById('progressFill').style.width = '0%';
         document.getElementById('progressText').textContent = 'Publicando en ' + total + ' grupos...';

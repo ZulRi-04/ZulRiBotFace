@@ -2,8 +2,11 @@ package com.zulri.botface
 
 import android.annotation.SuppressLint
 import android.graphics.Color
+import android.graphics.Typeface
 import android.os.Bundle
 import android.util.Log
+import android.util.TypedValue
+import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -14,8 +17,10 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import org.json.JSONArray
@@ -25,7 +30,8 @@ class MainActivity : AppCompatActivity() {
 
     private var mainWebView: WebView? = null
     private var groupsWebView: WebView? = null
-    private var groupsContainer: FrameLayout? = null
+    private var groupsOverlay: FrameLayout? = null
+    private var backButton: Button? = null
 
     private var isFacebookMode = false
     private var loginHandled = false
@@ -69,64 +75,85 @@ class MainActivity : AppCompatActivity() {
             FrameLayout.LayoutParams.MATCH_PARENT
         )
 
-        // WebView principal (para la app)
+        // WebView principal
         mainWebView = WebView(this)
-        mainWebView?.id = View.generateViewId()
         rootLayout.addView(mainWebView, FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT,
             FrameLayout.LayoutParams.MATCH_PARENT
         ))
 
-        // WebView secundario (para Facebook, oculto por defecto)
+        // Overlay para el WebView de grupos
+        groupsOverlay = FrameLayout(this).apply {
+            visibility = View.GONE
+            setBackgroundColor(Color.parseColor("#CC0F0C29"))
+        }
+
+        // WebView de grupos (tamaño limitado)
         groupsWebView = WebView(this)
-        groupsWebView?.id = View.generateViewId()
-        groupsWebView?.visibility = View.GONE
-        rootLayout.addView(groupsWebView, FrameLayout.LayoutParams(
+        val webViewParams = FrameLayout.LayoutParams(
+            (resources.displayMetrics.widthPixels * 0.95).toInt(),
+            (resources.displayMetrics.heightPixels * 0.85).toInt()
+        ).apply {
+            gravity = Gravity.CENTER
+        }
+        groupsWebView?.layoutParams = webViewParams
+
+        // Botón "Volver"
+        backButton = Button(this).apply {
+            text = "← Volver"
+            textSize = 16f
+            setTextColor(Color.WHITE)
+            setBackgroundColor(Color.parseColor("#667eea"))
+            setPadding(30, 15, 30, 15)
+            gravity = Gravity.CENTER
+            setOnClickListener {
+                hideGroupsWebView()
+            }
+        }
+        val buttonParams = FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.WRAP_CONTENT,
+            FrameLayout.LayoutParams.WRAP_CONTENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.END
+            setMargins(0, dp(60), dp(10), 0)
+        }
+
+        groupsOverlay?.addView(groupsWebView)
+        groupsOverlay?.addView(backButton, buttonParams)
+        rootLayout.addView(groupsOverlay, FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT,
             FrameLayout.LayoutParams.MATCH_PARENT
         ))
 
         setContentView(rootLayout)
 
-        // Configurar WebView principal
-        mainWebView?.settings?.apply {
-            javaScriptEnabled = true
-            domStorageEnabled = true
-            databaseEnabled = true
-            allowFileAccess = true
-            allowContentAccess = true
-            loadWithOverviewMode = true
-            useWideViewPort = true
-            setSupportMultipleWindows(false)
-            userAgentString = DESKTOP_UA
-            saveFormData = true
-            cacheMode = WebSettings.LOAD_DEFAULT
-        }
-
-        // Configurar WebView de grupos
-        groupsWebView?.settings?.apply {
-            javaScriptEnabled = true
-            domStorageEnabled = true
-            databaseEnabled = true
-            allowFileAccess = true
-            allowContentAccess = true
-            loadWithOverviewMode = true
-            useWideViewPort = true
-            setSupportMultipleWindows(false)
-            userAgentString = DESKTOP_UA
-            saveFormData = true
-            cacheMode = WebSettings.LOAD_DEFAULT
+        // Configurar WebViews
+        listOf(mainWebView, groupsWebView).forEach { wv ->
+            wv?.settings?.apply {
+                javaScriptEnabled = true
+                domStorageEnabled = true
+                databaseEnabled = true
+                allowFileAccess = true
+                allowContentAccess = true
+                loadWithOverviewMode = true
+                useWideViewPort = true
+                setSupportMultipleWindows(false)
+                userAgentString = DESKTOP_UA
+                saveFormData = true
+                cacheMode = WebSettings.LOAD_DEFAULT
+            }
         }
 
         val cookieManager = CookieManager.getInstance()
         cookieManager.setAcceptCookie(true)
-        cookieManager.setAcceptThirdPartyCookies(mainWebView, true)
-        cookieManager.setAcceptThirdPartyCookies(groupsWebView, true)
+        mainWebView?.let { cookieManager.setAcceptThirdPartyCookies(it, true) }
+        groupsWebView?.let { cookieManager.setAcceptThirdPartyCookies(it, true) }
 
-        mainWebView?.addJavascriptInterface(AndroidBridge(), "AndroidInterface")
-        groupsWebView?.addJavascriptInterface(AndroidBridge(), "AndroidInterface")
+        val bridge = AndroidBridge()
+        mainWebView?.addJavascriptInterface(bridge, "AndroidInterface")
+        groupsWebView?.addJavascriptInterface(bridge, "AndroidInterface")
 
-        // WebView principal - maneja la app
+        // WebView principal
         mainWebView?.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                 val url = request?.url?.toString() ?: return false
@@ -162,7 +189,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        // WebView de grupos - maneja Facebook y captura clicks
+        // WebView de grupos
         groupsWebView?.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                 val url = request?.url?.toString() ?: return false
@@ -171,47 +198,14 @@ class MainActivity : AppCompatActivity() {
                 if (url.startsWith("intent://") && url.contains("com.facebook.katana")) return true
                 if (url.startsWith("fb://")) return true
 
-                // Si estamos agregando grupos a una lista, interceptar
-                if (isAddingGroupsToList && url.contains("/groups/") && url.contains("facebook.com") && !url.contains("category=")) {
-                    Log.d(TAG, "Grupo tocado: $url")
+                // Interceptación de clicks en grupos
+                if (url.contains("/groups/") && url.contains("facebook.com") && !url.contains("category=")) {
+                    Log.d(TAG, "Grupo detectado: $url")
                     val idMatch = Regex("/groups/(\\d+)").find(url)
                     val groupId = idMatch?.groupValues?.get(1) ?: return true
 
-                    val js = """
-                        (function() {
-                            var title = document.title || '';
-                            var h1 = '';
-                            var h1El = document.querySelector('h1');
-                            if (h1El) h1 = h1El.textContent.trim();
-                            return JSON.stringify({ title: title, h1: h1 });
-                        })();
-                    """.trimIndent()
-
-                    groupsWebView?.evaluateJavascript(js) { result ->
-                        var name = "Grupo $groupId"
-                        try {
-                            val clean = result?.trim()?.trim('"')?.replace("\\\"", "\"") ?: "{}"
-                            val obj = JSONObject(clean)
-                            val title = obj.optString("title", "")
-                            val h1 = obj.optString("h1", "")
-                            val candidates = listOf(h1, title)
-                            for (c in candidates) {
-                                val trimmed = c.trim()
-                                if (trimmed.length > 3 && trimmed.length < 120 && !trimmed.equals("Facebook", ignoreCase = true)) {
-                                    name = trimmed
-                                    break
-                                }
-                            }
-                        } catch (e: Exception) {}
-
-                        runOnUiThread {
-                            mainWebView?.evaluateJavascript(
-                                "window.appCallbacks && window.appCallbacks.onGroupCaptured('$groupId', '$name', '$url');",
-                                null
-                            )
-                        }
-                    }
-                    return true // Prevenir navegación
+                    captureGroup(groupId, url)
+                    return true
                 }
 
                 return false
@@ -219,10 +213,9 @@ class MainActivity : AppCompatActivity() {
 
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
-                Log.d(TAG, "Groups: $url")
+                Log.d(TAG, "Groups page: $url")
                 if (url == null) return
 
-                // Inyectar checkboxes si estamos en modo agregar
                 if (isAddingGroupsToList && url.contains("facebook.com/groups")) {
                     injectCheckboxes()
                 }
@@ -231,6 +224,7 @@ class MainActivity : AppCompatActivity() {
 
         groupsWebView?.webChromeClient = WebChromeClient()
 
+        // Cargar app
         val prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
         if (prefs.getBoolean(KEY_LOGGED_IN, false)) {
             val name = prefs.getString(KEY_USER_NAME, "Usuario") ?: "Usuario"
@@ -242,6 +236,161 @@ class MainActivity : AppCompatActivity() {
             }, 1000)
         } else {
             mainWebView?.loadUrl(APP_URL)
+        }
+    }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    private fun showGroupsWebView() {
+        groupsOverlay?.visibility = View.VISIBLE
+        groupsWebView?.visibility = View.VISIBLE
+    }
+
+    private fun hideGroupsWebView() {
+        groupsOverlay?.visibility = View.GONE
+        isAddingGroupsToList = false
+        mainWebView?.evaluateJavascript(
+            "window.appCallbacks && window.appCallbacks.onGroupsWebViewClosed();", null)
+    }
+
+    private fun captureGroup(groupId: String, url: String) {
+        groupsWebView?.evaluateJavascript("""
+            (function() {
+                var title = document.title || '';
+                var h1 = '';
+                var h1El = document.querySelector('h1');
+                if (h1El) h1 = h1El.textContent.trim();
+                return JSON.stringify({ title: title, h1: h1 });
+            })();
+        """.trimIndent()) { result ->
+            var name = "Grupo $groupId"
+            try {
+                val clean = result?.trim()?.trim('"')?.replace("\\\"", "\"") ?: "{}"
+                val obj = JSONObject(clean)
+                val title = obj.optString("title", "")
+                val h1 = obj.optString("h1", "")
+                val candidates = listOf(h1, title)
+                for (c in candidates) {
+                    val trimmed = c.trim()
+                    if (trimmed.length > 3 && trimmed.length < 120 && !trimmed.equals("Facebook", ignoreCase = true)) {
+                        name = trimmed
+                        break
+                    }
+                }
+            } catch (e: Exception) {}
+
+            Log.d(TAG, "Capturado: $groupId - $name")
+            runOnUiThread {
+                mainWebView?.evaluateJavascript(
+                    "window.appCallbacks && window.appCallbacks.onGroupCaptured('$groupId', '$name', '$url');", null)
+            }
+        }
+    }
+
+    private fun injectCheckboxes() {
+        val js = """
+            (function() {
+                var groupItems = document.querySelectorAll('div[role="listitem"], [data-visualcompletion="ignore-dynamic"]');
+                var added = 0;
+                
+                if (groupItems.length === 0) {
+                    var allLinks = document.querySelectorAll('a[href*="/groups/"]');
+                    for (var i = 0; i < allLinks.length; i++) {
+                        var link = allLinks[i];
+                        var href = link.getAttribute('href') || '';
+                        var match = href.match(/\/groups\/(\d+)/);
+                        if (!match) continue;
+                        if (link.dataset.checkboxAdded) continue;
+                        
+                        var id = match[1];
+                        
+                        var cb = document.createElement('input');
+                        cb.type = 'checkbox';
+                        cb.dataset.groupId = id;
+                        cb.style.cssText = 'width: 24px; height: 24px; margin-right: 12px; cursor: pointer; flex-shrink: 0;';
+                        
+                        if (link.parentElement) {
+                            link.parentElement.style.display = 'flex';
+                            link.parentElement.style.alignItems = 'center';
+                            link.parentElement.insertBefore(cb, link);
+                        }
+                        link.dataset.checkboxAdded = 'true';
+                        
+                        cb.addEventListener('click', function(e) {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            var gid = this.dataset.groupId;
+                            var linkEl = document.querySelector('a[href*="/groups/' + gid + '"]');
+                            var name = linkEl ? linkEl.textContent.trim().split('\n')[0].trim() : 'Grupo ' + gid;
+                            var url = 'https://www.facebook.com/groups/' + gid + '/';
+                            
+                            if (this.checked) {
+                                window.AndroidInterface.onGroupCaptured(gid, name, url);
+                            } else {
+                                window.AndroidInterface.onGroupRemoved(gid);
+                            }
+                        });
+                        
+                        link.addEventListener('click', function(e) {
+                            e.preventDefault();
+                            var checkbox = this.parentElement ? this.parentElement.querySelector('input[type="checkbox"]') : null;
+                            if (checkbox) {
+                                checkbox.checked = !checkbox.checked;
+                                checkbox.click();
+                            }
+                            return false;
+                        });
+                        
+                        added++;
+                    }
+                } else {
+                    for (var i = 0; i < groupItems.length; i++) {
+                        var item = groupItems[i];
+                        var link = item.querySelector('a[href*="/groups/"]');
+                        if (!link) continue;
+                        
+                        var href = link.getAttribute('href') || '';
+                        var match = href.match(/\/groups\/(\d+)/);
+                        if (!match) continue;
+                        if (item.dataset.checkboxAdded) continue;
+                        
+                        var id = match[1];
+                        
+                        var cb = document.createElement('input');
+                        cb.type = 'checkbox';
+                        cb.dataset.groupId = id;
+                        cb.style.cssText = 'width: 24px; height: 24px; margin-right: 12px; cursor: pointer; flex-shrink: 0;';
+                        
+                        item.style.display = 'flex';
+                        item.style.alignItems = 'center';
+                        item.insertBefore(cb, item.firstChild);
+                        item.dataset.checkboxAdded = 'true';
+                        
+                        cb.addEventListener('click', function(e) {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            var gid = this.dataset.groupId;
+                            var linkEl = document.querySelector('a[href*="/groups/' + gid + '"]');
+                            var name = linkEl ? linkEl.textContent.trim().split('\n')[0].trim() : 'Grupo ' + gid;
+                            var url = 'https://www.facebook.com/groups/' + gid + '/';
+                            
+                            if (this.checked) {
+                                window.AndroidInterface.onGroupCaptured(gid, name, url);
+                            } else {
+                                window.AndroidInterface.onGroupRemoved(gid);
+                            }
+                        });
+                        
+                        added++;
+                    }
+                }
+                
+                return 'Checkboxes inyectados: ' + added;
+            })();
+        """.trimIndent()
+
+        groupsWebView?.evaluateJavascript(js) { result ->
+            Log.d(TAG, "Inyección: $result")
         }
     }
 
@@ -291,65 +440,6 @@ class MainActivity : AppCompatActivity() {
             """.trimIndent()
             mainWebView?.evaluateJavascript(js, null)
         }, 3000)
-    }
-
-    private fun injectCheckboxes() {
-        val js = """
-            (function() {
-                var links = document.querySelectorAll('a[href*="/groups/"]');
-                var added = 0;
-                
-                for (var i = 0; i < links.length; i++) {
-                    var href = links[i].getAttribute('href') || '';
-                    var match = href.match(/\/groups\/(\d+)/);
-                    if (match && !links[i].dataset.checkboxAdded) {
-                        var id = match[1];
-                        
-                        var checkbox = document.createElement('input');
-                        checkbox.type = 'checkbox';
-                        checkbox.className = 'zulri-group-checkbox';
-                        checkbox.dataset.groupId = id;
-                        checkbox.style.cssText = 'margin-right: 10px; transform: scale(1.5); cursor: pointer; position: relative; z-index: 1000;';
-                        
-                        links[i].parentElement.insertBefore(checkbox, links[i]);
-                        links[i].dataset.checkboxAdded = 'true';
-                        
-                        checkbox.addEventListener('click', function(e) {
-                            e.preventDefault();
-                            e.stopPropagation();
-                            var groupId = this.dataset.groupId;
-                            var link = document.querySelector('a[href*="/groups/' + groupId + '"]');
-                            var name = link ? link.textContent.trim().split('\n')[0].trim() : 'Grupo ' + groupId;
-                            var url = 'https://www.facebook.com/groups/' + groupId + '/';
-                            
-                            if (this.checked) {
-                                window.AndroidInterface.onGroupCaptured(groupId, name, url);
-                            } else {
-                                window.AndroidInterface.onGroupRemoved(groupId);
-                            }
-                        });
-                        
-                        links[i].addEventListener('click', function(e) {
-                            e.preventDefault();
-                            var cb = this.parentElement.querySelector('.zulri-group-checkbox');
-                            if (cb) {
-                                cb.checked = !cb.checked;
-                                cb.click();
-                            }
-                            return false;
-                        });
-                        
-                        added++;
-                    }
-                }
-                
-                return 'Checkboxes: ' + added;
-            })();
-        """.trimIndent()
-        
-        groupsWebView?.evaluateJavascript(js) { result ->
-            Log.d(TAG, "Inyección: $result")
-        }
     }
 
     private fun handlePublishingStep(url: String?) {
@@ -449,8 +539,7 @@ class MainActivity : AppCompatActivity() {
         isExtractingProfile = false
         isAddingGroupsToList = false
         loginHandled = false
-        groupsWebView?.visibility = View.GONE
-        mainWebView?.visibility = View.VISIBLE
+        hideGroupsWebView()
         mainWebView?.loadUrl(APP_URL)
     }
 
@@ -497,10 +586,9 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun showFacebookGroups() {
             runOnUiThread {
-                Log.d(TAG, "Mostrando grupos en WebView contenido")
-                // Mostrar el WebView de grupos encima del principal
-                groupsWebView?.visibility = View.VISIBLE
-                mainWebView?.visibility = View.GONE
+                Log.d(TAG, "Mostrando grupos")
+                isAddingGroupsToList = false
+                showGroupsWebView()
                 groupsWebView?.loadUrl(FB_GROUPS_URL)
             }
         }
@@ -510,20 +598,14 @@ class MainActivity : AppCompatActivity() {
             runOnUiThread {
                 Log.d(TAG, "Mostrando grupos para lista")
                 isAddingGroupsToList = true
-                groupsWebView?.visibility = View.VISIBLE
-                mainWebView?.visibility = View.GONE
+                showGroupsWebView()
                 groupsWebView?.loadUrl(FB_GROUPS_URL)
             }
         }
 
         @JavascriptInterface
         fun hideFacebookGroups() {
-            runOnUiThread {
-                Log.d(TAG, "Ocultando grupos")
-                isAddingGroupsToList = false
-                groupsWebView?.visibility = View.GONE
-                mainWebView?.visibility = View.VISIBLE
-            }
+            runOnUiThread { hideGroupsWebView() }
         }
 
         @JavascriptInterface
@@ -531,20 +613,15 @@ class MainActivity : AppCompatActivity() {
             runOnUiThread {
                 Log.d(TAG, "Grupo capturado: $id - $name")
                 mainWebView?.evaluateJavascript(
-                    "window.appCallbacks && window.appCallbacks.onGroupCaptured('$id', '$name', '$url');",
-                    null
-                )
+                    "window.appCallbacks && window.appCallbacks.onGroupCaptured('$id', '$name', '$url');", null)
             }
         }
 
         @JavascriptInterface
         fun onGroupRemoved(id: String) {
             runOnUiThread {
-                Log.d(TAG, "Grupo removido: $id")
                 mainWebView?.evaluateJavascript(
-                    "window.appCallbacks && window.appCallbacks.onGroupRemoved('$id');",
-                    null
-                )
+                    "window.appCallbacks && window.appCallbacks.onGroupRemoved('$id');", null)
             }
         }
 
@@ -587,10 +664,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onBackPressed() {
         when {
-            groupsWebView?.visibility == View.VISIBLE -> {
-                groupsWebView?.visibility = View.GONE
-                mainWebView?.visibility = View.VISIBLE
-            }
+            groupsOverlay?.visibility == View.VISIBLE -> hideGroupsWebView()
             isFacebookMode || isExtractingProfile || isAddingGroupsToList -> returnToApp()
             mainWebView?.canGoBack() == true -> mainWebView?.goBack()
             else -> super.onBackPressed()
