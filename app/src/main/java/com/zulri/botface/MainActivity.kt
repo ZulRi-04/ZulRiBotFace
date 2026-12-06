@@ -1,8 +1,11 @@
 package com.zulri.botface
 
 import android.annotation.SuppressLint
+import android.graphics.Color
 import android.os.Bundle
 import android.util.Log
+import android.view.View
+import android.view.ViewGroup
 import android.view.WindowManager
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
@@ -11,6 +14,8 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.FrameLayout
+import android.widget.LinearLayout
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import org.json.JSONArray
@@ -18,7 +23,10 @@ import org.json.JSONObject
 
 class MainActivity : AppCompatActivity() {
 
-    private var webView: WebView? = null
+    private var mainWebView: WebView? = null
+    private var groupsWebView: WebView? = null
+    private var groupsContainer: FrameLayout? = null
+
     private var isFacebookMode = false
     private var loginHandled = false
     private var isExtractingProfile = false
@@ -33,7 +41,7 @@ class MainActivity : AppCompatActivity() {
     private var intervalMax = 20
     private var pauseMin = 10
     private var pauseMax = 30
-    private var useDesktopFacebook = true // Forzar desktop para que funcione
+    private var useDesktopFacebook = true
     private var isAddingGroupsToList = false
 
     private val TAG = "ZulRiBotFace"
@@ -41,7 +49,6 @@ class MainActivity : AppCompatActivity() {
     private val KEY_LOGGED_IN = "isLoggedIn"
     private val KEY_USER_NAME = "userName"
     private val KEY_USER_PHOTO = "userPhoto"
-    private val KEY_USE_DESKTOP = "useDesktop"
 
     private val APP_URL = "file:///android_asset/index.html"
     private val FB_LOGIN_URL = "https://www.facebook.com/login/"
@@ -55,10 +62,49 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
-        webView = WebView(this)
-        setContentView(webView)
+        // Layout raíz
+        val rootLayout = FrameLayout(this)
+        rootLayout.layoutParams = FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.MATCH_PARENT
+        )
 
-        webView?.settings?.apply {
+        // WebView principal (para la app)
+        mainWebView = WebView(this)
+        mainWebView?.id = View.generateViewId()
+        rootLayout.addView(mainWebView, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.MATCH_PARENT
+        ))
+
+        // WebView secundario (para Facebook, oculto por defecto)
+        groupsWebView = WebView(this)
+        groupsWebView?.id = View.generateViewId()
+        groupsWebView?.visibility = View.GONE
+        rootLayout.addView(groupsWebView, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.MATCH_PARENT
+        ))
+
+        setContentView(rootLayout)
+
+        // Configurar WebView principal
+        mainWebView?.settings?.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            databaseEnabled = true
+            allowFileAccess = true
+            allowContentAccess = true
+            loadWithOverviewMode = true
+            useWideViewPort = true
+            setSupportMultipleWindows(false)
+            userAgentString = DESKTOP_UA
+            saveFormData = true
+            cacheMode = WebSettings.LOAD_DEFAULT
+        }
+
+        // Configurar WebView de grupos
+        groupsWebView?.settings?.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
             databaseEnabled = true
@@ -74,21 +120,60 @@ class MainActivity : AppCompatActivity() {
 
         val cookieManager = CookieManager.getInstance()
         cookieManager.setAcceptCookie(true)
-        cookieManager.setAcceptThirdPartyCookies(webView, true)
+        cookieManager.setAcceptThirdPartyCookies(mainWebView, true)
+        cookieManager.setAcceptThirdPartyCookies(groupsWebView, true)
 
-        webView?.addJavascriptInterface(AndroidBridge(), "AndroidInterface")
+        mainWebView?.addJavascriptInterface(AndroidBridge(), "AndroidInterface")
+        groupsWebView?.addJavascriptInterface(AndroidBridge(), "AndroidInterface")
 
-        webView?.webViewClient = object : WebViewClient() {
+        // WebView principal - maneja la app
+        mainWebView?.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                 val url = request?.url?.toString() ?: return false
-                Log.d(TAG, "URL: $url")
+                if (url.startsWith("intent://") && url.contains("com.facebook.katana")) return true
+                if (url.startsWith("fb://")) return true
+                return false
+            }
+
+            override fun onPageFinished(view: WebView?, url: String?) {
+                super.onPageFinished(view, url)
+                Log.d(TAG, "Main: $url")
+                if (url == null) return
+
+                if (isFacebookMode && !loginHandled && url.contains("facebook.com")) {
+                    if (url.contains("login") || url.contains("checkpoint")) return
+                    if (hasFacebookSession()) {
+                        Log.d(TAG, "✓ Login OK")
+                        loginHandled = true
+                        isFacebookMode = false
+                        mainWebView?.loadUrl(APP_URL)
+                        mainWebView?.postDelayed({
+                            isExtractingProfile = true
+                            mainWebView?.loadUrl(FB_HOME_URL)
+                        }, 2000)
+                    }
+                }
+
+                if (isExtractingProfile && url.contains("facebook.com")) {
+                    extractProfile()
+                }
+
+                if (isPublishing) handlePublishingStep(url)
+            }
+        }
+
+        // WebView de grupos - maneja Facebook y captura clicks
+        groupsWebView?.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                val url = request?.url?.toString() ?: return false
+                Log.d(TAG, "Groups URL: $url")
 
                 if (url.startsWith("intent://") && url.contains("com.facebook.katana")) return true
                 if (url.startsWith("fb://")) return true
 
-                // Si estamos agregando grupos a una lista, interceptar clicks en grupos
+                // Si estamos agregando grupos a una lista, interceptar
                 if (isAddingGroupsToList && url.contains("/groups/") && url.contains("facebook.com") && !url.contains("category=")) {
-                    Log.d(TAG, "Grupo tocado en modo lista: $url")
+                    Log.d(TAG, "Grupo tocado: $url")
                     val idMatch = Regex("/groups/(\\d+)").find(url)
                     val groupId = idMatch?.groupValues?.get(1) ?: return true
 
@@ -102,7 +187,7 @@ class MainActivity : AppCompatActivity() {
                         })();
                     """.trimIndent()
 
-                    webView?.evaluateJavascript(js) { result ->
+                    groupsWebView?.evaluateJavascript(js) { result ->
                         var name = "Grupo $groupId"
                         try {
                             val clean = result?.trim()?.trim('"')?.replace("\\\"", "\"") ?: "{}"
@@ -120,7 +205,7 @@ class MainActivity : AppCompatActivity() {
                         } catch (e: Exception) {}
 
                         runOnUiThread {
-                            webView?.evaluateJavascript(
+                            mainWebView?.evaluateJavascript(
                                 "window.appCallbacks && window.appCallbacks.onGroupCaptured('$groupId', '$name', '$url');",
                                 null
                             )
@@ -134,49 +219,29 @@ class MainActivity : AppCompatActivity() {
 
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
-                Log.d(TAG, "=== Página: $url ===")
+                Log.d(TAG, "Groups: $url")
                 if (url == null) return
 
-                if (isFacebookMode && !loginHandled && url.contains("facebook.com")) {
-                    if (url.contains("login") || url.contains("checkpoint")) return
-                    if (hasFacebookSession()) {
-                        Log.d(TAG, "✓ Login OK")
-                        loginHandled = true
-                        isFacebookMode = false
-                        webView?.loadUrl(APP_URL)
-                        webView?.postDelayed({
-                            isExtractingProfile = true
-                            webView?.loadUrl(FB_HOME_URL)
-                        }, 2000)
-                    }
-                }
-
-                if (isExtractingProfile && url.contains("facebook.com")) {
-                    extractProfile()
-                }
-
-                // Inyectar checkboxes si estamos en modo agregar grupos
+                // Inyectar checkboxes si estamos en modo agregar
                 if (isAddingGroupsToList && url.contains("facebook.com/groups")) {
                     injectCheckboxes()
                 }
-
-                if (isPublishing) handlePublishingStep(url)
             }
         }
 
-        webView?.webChromeClient = WebChromeClient()
+        groupsWebView?.webChromeClient = WebChromeClient()
 
         val prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
         if (prefs.getBoolean(KEY_LOGGED_IN, false)) {
             val name = prefs.getString(KEY_USER_NAME, "Usuario") ?: "Usuario"
             val photo = prefs.getString(KEY_USER_PHOTO, "") ?: ""
-            webView?.loadUrl(APP_URL)
-            webView?.postDelayed({
-                webView?.evaluateJavascript(
+            mainWebView?.loadUrl(APP_URL)
+            mainWebView?.postDelayed({
+                mainWebView?.evaluateJavascript(
                     "window.appCallbacks && window.appCallbacks.onAlreadyLoggedIn('$name', '$photo', true);", null)
             }, 1000)
         } else {
-            webView?.loadUrl(APP_URL)
+            mainWebView?.loadUrl(APP_URL)
         }
     }
 
@@ -186,7 +251,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun extractProfile() {
-        webView?.postDelayed({
+        mainWebView?.postDelayed({
             val js = """
                 (function() {
                     var result = { name: '', photo: '' };
@@ -224,14 +289,13 @@ class MainActivity : AppCompatActivity() {
                     window.AndroidInterface.onProfileData(result.name, result.photo, '');
                 })();
             """.trimIndent()
-            webView?.evaluateJavascript(js, null)
+            mainWebView?.evaluateJavascript(js, null)
         }, 3000)
     }
 
     private fun injectCheckboxes() {
         val js = """
             (function() {
-                // Buscar todos los enlaces de grupos
                 var links = document.querySelectorAll('a[href*="/groups/"]');
                 var added = 0;
                 
@@ -241,18 +305,15 @@ class MainActivity : AppCompatActivity() {
                     if (match && !links[i].dataset.checkboxAdded) {
                         var id = match[1];
                         
-                        // Crear checkbox
                         var checkbox = document.createElement('input');
                         checkbox.type = 'checkbox';
                         checkbox.className = 'zulri-group-checkbox';
                         checkbox.dataset.groupId = id;
-                        checkbox.style.cssText = 'margin-right: 10px; transform: scale(1.5); cursor: pointer;';
+                        checkbox.style.cssText = 'margin-right: 10px; transform: scale(1.5); cursor: pointer; position: relative; z-index: 1000;';
                         
-                        // Insertar antes del enlace
                         links[i].parentElement.insertBefore(checkbox, links[i]);
                         links[i].dataset.checkboxAdded = 'true';
                         
-                        // Al hacer click en el checkbox, capturar grupo
                         checkbox.addEventListener('click', function(e) {
                             e.preventDefault();
                             e.stopPropagation();
@@ -268,7 +329,6 @@ class MainActivity : AppCompatActivity() {
                             }
                         });
                         
-                        // Al hacer click en el enlace, también marcar checkbox
                         links[i].addEventListener('click', function(e) {
                             e.preventDefault();
                             var cb = this.parentElement.querySelector('.zulri-group-checkbox');
@@ -283,11 +343,11 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
                 
-                return 'Checkboxes inyectados: ' + added;
+                return 'Checkboxes: ' + added;
             })();
         """.trimIndent()
         
-        webView?.evaluateJavascript(js) { result ->
+        groupsWebView?.evaluateJavascript(js) { result ->
             Log.d(TAG, "Inyección: $result")
         }
     }
@@ -299,7 +359,7 @@ class MainActivity : AppCompatActivity() {
         val groupName = currentGroup.getString("name")
 
         if (url == null || !url.contains(groupUrl.substringAfterLast("groups/").substringBefore("/"))) {
-            webView?.loadUrl(groupUrl)
+            mainWebView?.loadUrl(groupUrl)
             return
         }
         publishToCurrentGroup(groupName)
@@ -336,8 +396,8 @@ class MainActivity : AppCompatActivity() {
             })();
         """.trimIndent()
 
-        webView?.postDelayed({
-            webView?.evaluateJavascript(js) { result ->
+        mainWebView?.postDelayed({
+            mainWebView?.evaluateJavascript(js) { result ->
                 if (result != null && (result.contains("PUBLISHED") || result.contains("TEXT_ENTERED"))) {
                     publishSuccess++
                     notifyProgress(publishIndex + 1, publishQueue.length(), groupName, true)
@@ -357,31 +417,31 @@ class MainActivity : AppCompatActivity() {
 
     private fun scheduleNextPublish() {
         val delay = ((intervalMin + Math.random() * (intervalMax - intervalMin)) * 1000).toLong()
-        webView?.postDelayed({ if (isPublishing) handlePublishingStep(webView?.url) }, delay)
+        mainWebView?.postDelayed({ if (isPublishing) handlePublishingStep(mainWebView?.url) }, delay)
     }
 
     private fun scheduleLongPause() {
         val minutes = (pauseMin + Math.random() * (pauseMax - pauseMin)).toInt()
         val delay = (minutes * 60 * 1000).toLong()
         notifyLongPause(minutes)
-        webView?.postDelayed({ if (isPublishing) handlePublishingStep(webView?.url) }, delay)
+        mainWebView?.postDelayed({ if (isPublishing) handlePublishingStep(mainWebView?.url) }, delay)
     }
 
     private fun finishPublishing() {
         isPublishing = false
-        webView?.evaluateJavascript(
+        mainWebView?.evaluateJavascript(
             "window.appCallbacks && window.appCallbacks.onPublishComplete($publishSuccess, $publishFail);", null)
         Toast.makeText(this, "Completado: $publishSuccess éxitos, $publishFail fallos", Toast.LENGTH_LONG).show()
     }
 
     private fun notifyProgress(current: Int, total: Int, groupName: String, success: Boolean) {
         val ok = if (success) "true" else "false"
-        webView?.evaluateJavascript(
+        mainWebView?.evaluateJavascript(
             "window.appCallbacks && window.appCallbacks.onPublishProgress($current, $total, '${groupName.replace("'", "\\'")}', $ok);", null)
     }
 
     private fun notifyLongPause(minutes: Int) {
-        webView?.evaluateJavascript("window.appCallbacks && window.appCallbacks.onLongPause($minutes);", null)
+        mainWebView?.evaluateJavascript("window.appCallbacks && window.appCallbacks.onLongPause($minutes);", null)
     }
 
     private fun returnToApp() {
@@ -389,7 +449,9 @@ class MainActivity : AppCompatActivity() {
         isExtractingProfile = false
         isAddingGroupsToList = false
         loginHandled = false
-        webView?.loadUrl(APP_URL)
+        groupsWebView?.visibility = View.GONE
+        mainWebView?.visibility = View.VISIBLE
+        mainWebView?.loadUrl(APP_URL)
     }
 
     private fun saveSession(name: String, photo: String) {
@@ -401,7 +463,7 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun loginFacebook() {
-            runOnUiThread { isFacebookMode = true; loginHandled = false; webView?.loadUrl(FB_LOGIN_URL) }
+            runOnUiThread { isFacebookMode = true; loginHandled = false; mainWebView?.loadUrl(FB_LOGIN_URL) }
         }
 
         @JavascriptInterface
@@ -414,7 +476,7 @@ class MainActivity : AppCompatActivity() {
                 CookieManager.getInstance().flush()
                 getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
                     .putBoolean(KEY_LOGGED_IN, false).putString(KEY_USER_NAME, "").putString(KEY_USER_PHOTO, "").apply()
-                webView?.loadUrl(APP_URL)
+                mainWebView?.loadUrl(APP_URL)
             }
         }
 
@@ -424,9 +486,9 @@ class MainActivity : AppCompatActivity() {
                 Log.d(TAG, "Perfil: $name")
                 isExtractingProfile = false
                 saveSession(name, photo)
-                webView?.loadUrl(APP_URL)
-                webView?.postDelayed({
-                    webView?.evaluateJavascript(
+                mainWebView?.loadUrl(APP_URL)
+                mainWebView?.postDelayed({
+                    mainWebView?.evaluateJavascript(
                         "window.appCallbacks && window.appCallbacks.onAlreadyLoggedIn('$name', '$photo', true);", null)
                 }, 1500)
             }
@@ -435,8 +497,11 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun showFacebookGroups() {
             runOnUiThread {
-                Log.d(TAG, "Mostrando grupos")
-                webView?.loadUrl(FB_GROUPS_URL)
+                Log.d(TAG, "Mostrando grupos en WebView contenido")
+                // Mostrar el WebView de grupos encima del principal
+                groupsWebView?.visibility = View.VISIBLE
+                mainWebView?.visibility = View.GONE
+                groupsWebView?.loadUrl(FB_GROUPS_URL)
             }
         }
 
@@ -445,7 +510,9 @@ class MainActivity : AppCompatActivity() {
             runOnUiThread {
                 Log.d(TAG, "Mostrando grupos para lista")
                 isAddingGroupsToList = true
-                webView?.loadUrl(FB_GROUPS_URL)
+                groupsWebView?.visibility = View.VISIBLE
+                mainWebView?.visibility = View.GONE
+                groupsWebView?.loadUrl(FB_GROUPS_URL)
             }
         }
 
@@ -454,7 +521,8 @@ class MainActivity : AppCompatActivity() {
             runOnUiThread {
                 Log.d(TAG, "Ocultando grupos")
                 isAddingGroupsToList = false
-                webView?.loadUrl(APP_URL)
+                groupsWebView?.visibility = View.GONE
+                mainWebView?.visibility = View.VISIBLE
             }
         }
 
@@ -462,7 +530,7 @@ class MainActivity : AppCompatActivity() {
         fun onGroupCaptured(id: String, name: String, url: String) {
             runOnUiThread {
                 Log.d(TAG, "Grupo capturado: $id - $name")
-                webView?.evaluateJavascript(
+                mainWebView?.evaluateJavascript(
                     "window.appCallbacks && window.appCallbacks.onGroupCaptured('$id', '$name', '$url');",
                     null
                 )
@@ -473,7 +541,7 @@ class MainActivity : AppCompatActivity() {
         fun onGroupRemoved(id: String) {
             runOnUiThread {
                 Log.d(TAG, "Grupo removido: $id")
-                webView?.evaluateJavascript(
+                mainWebView?.evaluateJavascript(
                     "window.appCallbacks && window.appCallbacks.onGroupRemoved('$id');",
                     null
                 )
@@ -494,9 +562,9 @@ class MainActivity : AppCompatActivity() {
                     pauseMax = settings.optInt("pauseMax", 30)
                     publishIndex = 0; publishSuccess = 0; publishFail = 0
                     isPublishing = true
-                    webView?.evaluateJavascript(
+                    mainWebView?.evaluateJavascript(
                         "window.appCallbacks && window.appCallbacks.onPublishStart(${publishQueue.length()});", null)
-                    handlePublishingStep(webView?.url)
+                    handlePublishingStep(mainWebView?.url)
                 } catch (e: Exception) { Log.e(TAG, "Error", e) }
             }
         }
@@ -505,7 +573,7 @@ class MainActivity : AppCompatActivity() {
         fun cancelPublishing() {
             runOnUiThread {
                 isPublishing = false
-                webView?.evaluateJavascript(
+                mainWebView?.evaluateJavascript(
                     "window.appCallbacks && window.appCallbacks.onPublishComplete($publishSuccess, $publishFail);", null)
             }
         }
@@ -519,11 +587,19 @@ class MainActivity : AppCompatActivity() {
 
     override fun onBackPressed() {
         when {
+            groupsWebView?.visibility == View.VISIBLE -> {
+                groupsWebView?.visibility = View.GONE
+                mainWebView?.visibility = View.VISIBLE
+            }
             isFacebookMode || isExtractingProfile || isAddingGroupsToList -> returnToApp()
-            webView?.canGoBack() == true -> webView?.goBack()
+            mainWebView?.canGoBack() == true -> mainWebView?.goBack()
             else -> super.onBackPressed()
         }
     }
 
-    override fun onDestroy() { webView?.destroy(); super.onDestroy() }
+    override fun onDestroy() { 
+        mainWebView?.destroy()
+        groupsWebView?.destroy()
+        super.onDestroy() 
+    }
 }

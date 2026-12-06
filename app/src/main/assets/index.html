@@ -82,9 +82,9 @@
             <h2>Mis Grupos</h2>
         </div>
         <div class="content">
-            <p class="hint"><i class="fas fa-info-circle"></i> Tus grupos de Facebook se muestran aquí. Una vez logueado, siempre estarán visibles.</p>
+            <p class="hint"><i class="fas fa-info-circle"></i> Tus grupos de Facebook se muestran aquí.</p>
             <button class="btn-primary" onclick="showFacebookGroups()"><i class="fas fa-sync-alt"></i> Cargar/Actualizar grupos</button>
-            <div id="groupsWebViewContainer" style="width: 100%; height: 60vh; margin-top: 20px; border-radius: 12px; overflow: hidden; background: white;"></div>
+            <div id="groupsWebViewContainer" style="width: 100%; height: 60vh; margin-top: 20px; border-radius: 12px; overflow: hidden; background: white; position: relative;"></div>
         </div>
     </div>
 
@@ -97,7 +97,7 @@
             <div class="input-group">
                 <label>Crear nueva lista</label>
                 <div class="input-with-button">
-                    <input type="text" id="newListName" placeholder="Nombre de la lista">
+                    <input type="text" id="newListName" placeholder="Nombre de la lista" dir="ltr" style="text-align: left;">
                     <button class="btn-secondary" onclick="createList()"><i class="fas fa-plus"></i></button>
                 </div>
             </div>
@@ -141,7 +141,7 @@
             <h2>Plantillas</h2>
         </div>
         <div class="content">
-            <div class="input-group"><label>Nombre</label><input type="text" id="templateName" placeholder="Ej: Venta"></div>
+            <div class="input-group"><label>Nombre</label><input type="text" id="templateName" placeholder="Ej: Venta" dir="ltr" style="text-align: left;"></div>
             <div class="input-group"><label>Texto</label><textarea id="templateText" rows="5"></textarea></div>
             <button class="btn-primary" onclick="saveTemplate()"><i class="fas fa-save"></i> Guardar</button>
             <div id="templatesList" class="templates-list"></div>

@@ -89,14 +89,6 @@ function showScreen(id) {
     if (id === 'screen-schedule') renderScheduled();
     if (id === 'screen-settings') loadSettingsUI();
     if (id === 'screen-publish') updateGroupList();
-    if (id === 'screen-groups') loadGroupsWebView();
-}
-
-function loadGroupsWebView() {
-    // Cargar WebView de grupos en la pantalla Mis Grupos
-    if (window.AndroidInterface) {
-        window.AndroidInterface.showFacebookGroups();
-    }
 }
 
 function startFacebookLogin() {
